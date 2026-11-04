@@ -157,6 +157,7 @@ class Vehicle extends Model
         'alert_days_before' => 'integer',
         'parking_latitude' => 'decimal:8',
         'parking_longitude' => 'decimal:8',
+        'last_location_at' => 'datetime',
     ];
 
     /**

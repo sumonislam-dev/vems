@@ -1,0 +1,305 @@
+<?php
+
+use App\Models\User;
+use App\Models\Vehicle;
+use App\Services\VehicleTracking\NitsClient;
+use App\Services\VehicleTracking\NitsPointMapper;
+use App\Services\VehicleTracking\TrackerUnavailableException;
+use App\Services\VehicleTracking\VehicleLocationRecorder;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\PermissionRegistrar;
+
+/**
+ * Field names are fake here on purpose: the real NITS names are not confirmed
+ * yet (docs/MOBILE_APP_PLAN.md §4A.13), so each test sets its own mapping.
+ */
+function useNitsFields(array $overrides = []): void
+{
+    config()->set('services.nits.user_name', 'test-account');
+    config()->set('services.nits.records_key', null);
+    config()->set('services.nits.timezone', 'Asia/Dhaka');
+    config()->set('services.nits.fields', array_merge([
+        'latitude' => 'lat',
+        'longitude' => 'lng',
+        'time' => 'dt',
+        'speed' => 'spd',
+        'heading' => 'hdg',
+        'speed_unit' => 'kmh',
+    ], $overrides));
+}
+
+function trackedVehicle(array $attributes = []): Vehicle
+{
+    return Vehicle::create(array_merge([
+        'brand' => 'Toyota',
+        'model' => 'Hiace',
+        'registration_number' => 'TRK-'.uniqid(),
+        'is_active' => true,
+        'status' => 'available',
+        'tracker_device_number' => '33803090'.uniqid(),
+    ], $attributes));
+}
+
+it('parses a JSON object inside the HTML pre block the vendor returns', function () {
+    $body = '<html><body><pre>{"success":true,"message":"Record Found.","records":[{"lat":23.8,"lng":90.4,"dt":"2026-11-04 10:00:00"}]}</pre></body></html>';
+
+    config()->set('services.nits.records_key', 'records');
+
+    expect((new NitsClient)->parse($body))->toHaveCount(1);
+});
+
+it('returns no records when the response has no record list', function () {
+    config()->set('services.nits.records_key', 'records');
+
+    expect((new NitsClient)->parse('<pre>{"success":true,"device_details":"No Record Found."}</pre>'))->toBe([]);
+});
+
+it('rejects a response that is not JSON', function () {
+    expect(fn () => (new NitsClient)->parse('<html>Service down</html>'))
+        ->toThrow(TrackerUnavailableException::class);
+});
+
+it('sends the window in the vendor timezone with the account and device', function () {
+    useNitsFields();
+    config()->set('services.nits.base_url', 'https://vendor.test/api.php');
+    Http::fake(['vendor.test/*' => Http::response('<pre>[]</pre>', 200)]);
+
+    $to = Carbon::parse('2026-11-04 10:05:00', 'UTC');
+    $from = $to->copy()->subMinutes(5);
+
+    (new NitsClient)->fetchWindow('33803090', $from, $to);
+
+    Http::assertSent(fn ($request) => $request['user_name'] === 'test-account'
+        && $request['device_number'] === '33803090'
+        && $request['date'] === '2026-11-04'
+        && $request['s_time'] === '16:00:00'
+        && $request['e_time'] === '16:05:00');
+});
+
+it('maps a raw record using the configured field names', function () {
+    useNitsFields();
+
+    $point = (new NitsPointMapper)->map(['lat' => 23.81, 'lng' => 90.41, 'dt' => '2026-11-04 10:00:00', 'spd' => 40, 'hdg' => 370]);
+
+    expect($point['latitude'])->toBe(23.81)
+        ->and($point['speed_kmh'])->toBe(40.0)
+        ->and($point['heading_degrees'])->toBe(10)
+        ->and($point['recorded_at']->timezone(config('app.timezone'))->format('H:i'))->toBe('10:00');
+});
+
+it('converts knots to km/h when the vendor reports knots', function () {
+    useNitsFields(['speed_unit' => 'knots']);
+
+    $point = (new NitsPointMapper)->map(['lat' => 23.8, 'lng' => 90.4, 'dt' => '2026-11-04 10:00:00', 'spd' => 10]);
+
+    expect($point['speed_kmh'])->toBe(18.52);
+});
+
+it('skips a record when a required field is missing or out of range', function () {
+    useNitsFields();
+
+    expect((new NitsPointMapper)->map(['lng' => 90.4, 'dt' => '2026-11-04 10:00:00']))->toBeNull()
+        ->and((new NitsPointMapper)->map(['lat' => 200, 'lng' => 90.4, 'dt' => '2026-11-04 10:00:00']))->toBeNull();
+});
+
+it('reports the mapping as unconfigured until the required fields are set', function () {
+    useNitsFields(['latitude' => null]);
+
+    expect((new NitsPointMapper)->isConfigured())->toBeFalse();
+});
+
+it('stores a point and updates the vehicle snapshot', function () {
+    $vehicle = trackedVehicle();
+    $at = now()->subMinutes(2)->setTimezone(config('app.timezone'))->startOfSecond();
+
+    $result = app(VehicleLocationRecorder::class)->record($vehicle, [[
+        'recorded_at' => $at,
+        'latitude' => 23.81,
+        'longitude' => 90.41,
+        'speed_kmh' => 35.0,
+        'heading_degrees' => 90,
+    ]], 'vendor_api', '33803090');
+
+    expect($result)->toBe(['accepted' => 1, 'duplicate' => 0, 'rejected' => 0]);
+
+    $vehicle->refresh();
+    expect((float) $vehicle->last_latitude)->toBe(23.81)
+        ->and($vehicle->last_location_at->equalTo($at))->toBeTrue();
+});
+
+it('ignores a point it has already stored', function () {
+    $vehicle = trackedVehicle();
+    $point = [
+        'recorded_at' => now()->subMinutes(3)->startOfSecond(),
+        'latitude' => 23.81,
+        'longitude' => 90.41,
+        'speed_kmh' => null,
+        'heading_degrees' => null,
+    ];
+
+    $recorder = app(VehicleLocationRecorder::class);
+    $recorder->record($vehicle, [$point], 'vendor_api', '33803090');
+    $second = $recorder->record($vehicle, [$point], 'vendor_api', '33803090');
+
+    expect($second)->toBe(['accepted' => 0, 'duplicate' => 1, 'rejected' => 0])
+        ->and(DB::table('vehicle_locations')->where('vehicle_id', $vehicle->id)->count())->toBe(1);
+});
+
+it('rejects a point timestamped in the future', function () {
+    $vehicle = trackedVehicle();
+
+    $result = app(VehicleLocationRecorder::class)->record($vehicle, [[
+        'recorded_at' => now()->addHour(),
+        'latitude' => 23.81,
+        'longitude' => 90.41,
+        'speed_kmh' => null,
+        'heading_degrees' => null,
+    ]]);
+
+    expect($result['rejected'])->toBe(1)
+        ->and(DB::table('vehicle_locations')->count())->toBe(0);
+});
+
+it('rejects a point that implies an impossible speed from the previous point', function () {
+    $vehicle = trackedVehicle();
+    $recorder = app(VehicleLocationRecorder::class);
+    $start = now()->subMinutes(10)->startOfSecond();
+
+    $recorder->record($vehicle, [[
+        'recorded_at' => $start,
+        'latitude' => 23.80,
+        'longitude' => 90.40,
+        'speed_kmh' => null,
+        'heading_degrees' => null,
+    ]]);
+
+    // About 100 km away one minute later
+    $result = $recorder->record($vehicle, [[
+        'recorded_at' => $start->copy()->addMinute(),
+        'latitude' => 24.70,
+        'longitude' => 90.40,
+        'speed_kmh' => null,
+        'heading_degrees' => null,
+    ]]);
+
+    expect($result['rejected'])->toBe(1);
+});
+
+it('does not move the current position backwards for an older point', function () {
+    $vehicle = trackedVehicle();
+    $recorder = app(VehicleLocationRecorder::class);
+    $newer = now()->subMinutes(1)->startOfSecond();
+
+    $recorder->record($vehicle, [[
+        'recorded_at' => $newer, 'latitude' => 23.82, 'longitude' => 90.42, 'speed_kmh' => null, 'heading_degrees' => null,
+    ]]);
+    $recorder->record($vehicle, [[
+        'recorded_at' => $newer->copy()->subMinutes(2), 'latitude' => 23.70, 'longitude' => 90.30, 'speed_kmh' => null, 'heading_degrees' => null,
+    ]]);
+
+    $vehicle->refresh();
+    expect((float) $vehicle->last_latitude)->toBe(23.82)
+        ->and(DB::table('vehicle_locations')->where('vehicle_id', $vehicle->id)->count())->toBe(2);
+});
+
+it('polls the vendor for each vehicle with a tracker and stores the mapped points', function () {
+    useNitsFields();
+    config()->set('services.nits.base_url', 'https://vendor.test/api.php');
+
+    $vehicle = trackedVehicle(['tracker_device_number' => '33803090']);
+    trackedVehicle(['tracker_device_number' => null]);
+
+    Http::fake(['vendor.test/*' => Http::response(
+        '<pre>'.json_encode([
+            ['lat' => 23.81, 'lng' => 90.41, 'dt' => now()->subMinutes(2)->format('Y-m-d H:i:s'), 'spd' => 20],
+            ['lat' => 23.81, 'lng' => 90.41],
+        ]).'</pre>',
+        200
+    )]);
+
+    $this->artisan('vems:poll-vehicle-locations')->assertSuccessful();
+
+    Http::assertSentCount(1);
+    expect(DB::table('vehicle_locations')->where('vehicle_id', $vehicle->id)->count())->toBe(1);
+});
+
+it('keeps polling other vehicles when one vendor call fails', function () {
+    useNitsFields();
+    config()->set('services.nits.base_url', 'https://vendor.test/api.php');
+
+    $failing = trackedVehicle(['tracker_device_number' => '11111111']);
+    $working = trackedVehicle(['tracker_device_number' => '22222222']);
+
+    Http::fake(function ($request) {
+        if (str_contains($request->url(), 'device_number=11111111')) {
+            return Http::response('boom', 500);
+        }
+
+        return Http::response('<pre>['.json_encode([
+            'lat' => 23.81, 'lng' => 90.41, 'dt' => now()->subMinutes(2)->format('Y-m-d H:i:s'),
+        ]).']</pre>', 200);
+    });
+
+    $this->artisan('vems:poll-vehicle-locations')->assertSuccessful();
+
+    expect(DB::table('vehicle_locations')->where('vehicle_id', $failing->id)->count())->toBe(0)
+        ->and(DB::table('vehicle_locations')->where('vehicle_id', $working->id)->count())->toBe(1);
+});
+
+it('does nothing when the vendor account is not configured', function () {
+    useNitsFields();
+    config()->set('services.nits.user_name', null);
+    Http::fake();
+
+    trackedVehicle();
+
+    $this->artisan('vems:poll-vehicle-locations')->assertSuccessful();
+
+    Http::assertNothingSent();
+});
+
+it('does nothing when the field mapping is not configured', function () {
+    useNitsFields(['latitude' => null]);
+    Http::fake();
+
+    trackedVehicle();
+
+    $this->artisan('vems:poll-vehicle-locations')->assertSuccessful();
+
+    Http::assertNothingSent();
+});
+
+it('lists the latest vehicle positions to users with view-vehicle-tracking', function () {
+    app()[PermissionRegistrar::class]->forgetCachedPermissions();
+    Permission::firstOrCreate(['name' => 'view-vehicle-tracking', 'guard_name' => 'web']);
+
+    Permission::firstOrCreate(['name' => 'view-all-zones', 'guard_name' => 'web']);
+    app()[PermissionRegistrar::class]->forgetCachedPermissions();
+
+    $user = User::factory()->create(['user_type' => 'employee', 'status' => 'active']);
+    $user->givePermissionTo(['view-vehicle-tracking', 'view-all-zones']);
+
+    // Snapshot columns are not mass-assignable, so set them directly
+    $tracked = trackedVehicle();
+    DB::table('vehicles')->where('id', $tracked->id)->update([
+        'last_latitude' => 23.81, 'last_longitude' => 90.41, 'last_location_at' => now()->subMinutes(2),
+    ]);
+    trackedVehicle(['tracker_device_number' => null]);
+
+    $this->actingAs($user)
+        ->getJson(route('vehicles.locations'))
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.is_stale', false);
+});
+
+it('forbids the latest vehicle positions without view-vehicle-tracking', function () {
+    $user = User::factory()->create(['user_type' => 'employee', 'status' => 'active']);
+
+    $this->actingAs($user)
+        ->getJson(route('vehicles.locations'))
+        ->assertForbidden();
+});
