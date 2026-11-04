@@ -21,6 +21,7 @@ use App\Http\Controllers\TripFeedbackController;
 use App\Http\Controllers\TripFeedbackStateController;
 use App\Http\Controllers\TripPassengerController;
 use App\Http\Controllers\TripStateController;
+use App\Http\Controllers\TripVehicleLocationController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\UserGroupController;
 use App\Http\Controllers\VehicleController;
@@ -86,6 +87,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/vehicles-tracking', [VehicleLocationController::class, 'page'])->name('vehicles.tracking');
     Route::get('/vehicles-locations', [VehicleLocationController::class, 'index'])->name('vehicles.locations');
     Route::get('/vehicles-locations/{vehicle}/trail', [VehicleLocationController::class, 'trail'])->name('vehicles.trail');
+    Route::get('/trips/{trip}/vehicle-location', [TripVehicleLocationController::class, 'show'])->name('trips.vehicle-location');
 
     Route::resource('vendors', VendorController::class);
 
