@@ -49,6 +49,7 @@ class RolePermissionSeeder extends Seeder
                 'assign-vehicles',
                 'export-vehicles',
                 'view-vehicle-tracking',
+                'track-trip-vehicle',
                 'manage-vehicle-downtime',
             ],
 
@@ -246,7 +247,7 @@ class RolePermissionSeeder extends Seeder
             ],
             // 6. Employee - Regular staff who request vehicles/trips and can raise feedback
             'employee' => [
-                'view-own-trips', 'create-trips',
+                'view-own-trips', 'create-trips', 'track-trip-vehicle',
                 'create-complaints', 'view-own-complaints',
                 'view-notifications',
                 'capture-own-attendance',
@@ -254,7 +255,7 @@ class RolePermissionSeeder extends Seeder
             // 7. Driver - Operates trips: check-in/out, passenger attendance
             'driver' => [
                 'view-vehicles',
-                'view-own-trips', 'check-in-trips', 'check-out-trips',
+                'view-own-trips', 'check-in-trips', 'check-out-trips', 'track-trip-vehicle',
                 'capture-passenger-attendance',
                 'create-complaints', 'view-own-complaints',
                 'view-notifications',

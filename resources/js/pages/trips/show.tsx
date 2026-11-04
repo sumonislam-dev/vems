@@ -5,6 +5,7 @@ import { TripAssignVehicleDialog, type AssignableVehicleOption } from '@/compone
 import { AttendanceHistoryCard } from '@/components/trip-attendance-history';
 import { AttendanceTripPassenger, PassengerAttendanceCard } from '@/components/trip-passenger-attendance-card';
 import { TripRejectDialog } from '@/components/trip-reject-dialog';
+import { TripVehicleLocationCard } from '@/components/trip-vehicle-location-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -718,6 +719,8 @@ export default function ShowTrip({
                                 )}
                             </CardContent>
                         </Card>
+
+                        {trip.vehicle_id && can('track-trip-vehicle') && <TripVehicleLocationCard tripId={trip.id} />}
 
                         {passengers.length > 0 && (
                             <PassengerAttendanceCard
