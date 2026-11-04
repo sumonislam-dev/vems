@@ -48,11 +48,14 @@ return [
         // Timezone the vendor uses for date/s_time/e_time and record timestamps
         'timezone' => env('NITS_TIMEZONE', 'Asia/Dhaka'),
         // Dot path to the list of records in the response; null = top-level JSON list
-        'records_key' => env('NITS_RECORDS_KEY'),
+        // Confirmed from a live response: records are under device_details
+        'records_key' => env('NITS_RECORDS_KEY', 'device_details'),
+        // Confirmed from a live response: date, time, lat and lng; no speed or heading
         'fields' => [
-            'latitude' => env('NITS_FIELD_LATITUDE'),
-            'longitude' => env('NITS_FIELD_LONGITUDE'),
-            'time' => env('NITS_FIELD_TIME'),
+            'latitude' => env('NITS_FIELD_LATITUDE', 'lat'),
+            'longitude' => env('NITS_FIELD_LONGITUDE', 'lng'),
+            'date' => env('NITS_FIELD_DATE', 'date'),
+            'time' => env('NITS_FIELD_TIME', 'time'),
             'speed' => env('NITS_FIELD_SPEED'),
             'heading' => env('NITS_FIELD_HEADING'),
             // kmh or knots

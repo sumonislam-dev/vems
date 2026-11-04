@@ -303,3 +303,52 @@ it('forbids the latest vehicle positions without view-vehicle-tracking', functio
         ->getJson(route('vehicles.locations'))
         ->assertForbidden();
 });
+
+it('maps the live vendor response with the confirmed default field names', function () {
+    config()->set('services.nits.user_name', 'test-account');
+
+    $body = '<pre>{"success":1,"message":"Record Found.","device_details":[{"date":"2026-11-04","time":"10:14:29","lat":"23.937240","lng":"90.474560"}]}</pre>';
+    $client = new NitsClient;
+    $mapper = new NitsPointMapper;
+
+    $records = $client->parse($body);
+    $point = $mapper->map($records[0]);
+
+    expect($records)->toHaveCount(1)
+        ->and($mapper->isConfigured())->toBeTrue()
+        ->and($point['latitude'])->toBe(23.93724)
+        ->and($point['longitude'])->toBe(90.47456)
+        ->and($point['speed_kmh'])->toBeNull()
+        ->and($point['recorded_at']->timezone(config('services.nits.timezone'))->format('Y-m-d H:i:s'))->toBe('2026-11-04 10:14:29');
+});
+
+it('returns a vehicle trail of the last hour, oldest first', function () {
+    Permission::firstOrCreate(['name' => 'view-vehicle-tracking', 'guard_name' => 'web']);
+    app()[PermissionRegistrar::class]->forgetCachedPermissions();
+    Permission::firstOrCreate(['name' => 'view-all-zones', 'guard_name' => 'web']);
+    app()[PermissionRegistrar::class]->forgetCachedPermissions();
+
+    $user = User::factory()->create(['user_type' => 'employee', 'status' => 'active']);
+    $user->givePermissionTo(['view-vehicle-tracking', 'view-all-zones']);
+
+    $vehicle = trackedVehicle();
+    $recorder = app(VehicleLocationRecorder::class);
+    $recorder->record($vehicle, [
+        ['recorded_at' => now()->subMinutes(30)->startOfSecond(), 'latitude' => 23.80, 'longitude' => 90.40, 'speed_kmh' => null, 'heading_degrees' => null],
+        ['recorded_at' => now()->subMinutes(10)->startOfSecond(), 'latitude' => 23.81, 'longitude' => 90.41, 'speed_kmh' => null, 'heading_degrees' => null],
+        ['recorded_at' => now()->subHours(3)->startOfSecond(), 'latitude' => 23.70, 'longitude' => 90.30, 'speed_kmh' => null, 'heading_degrees' => null],
+    ]);
+
+    $this->actingAs($user)
+        ->getJson(route('vehicles.trail', $vehicle))
+        ->assertOk()
+        ->assertJsonCount(2, 'data')
+        ->assertJsonPath('data.0.latitude', 23.8)
+        ->assertJsonPath('data.1.latitude', 23.81);
+});
+
+it('serves the live tracking page only to users with view-vehicle-tracking', function () {
+    $user = User::factory()->create(['user_type' => 'employee', 'status' => 'active']);
+
+    $this->actingAs($user)->get(route('vehicles.tracking'))->assertForbidden();
+});
