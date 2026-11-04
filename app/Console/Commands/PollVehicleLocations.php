@@ -23,12 +23,6 @@ class PollVehicleLocations extends Command
 
     public function handle(NitsClient $client, NitsPointMapper $mapper, VehicleLocationRecorder $recorder): int
     {
-        if (blank(config('services.nits.user_name'))) {
-            $this->info('NITS vendor account is not configured; skipping.');
-
-            return self::SUCCESS;
-        }
-
         if (! $mapper->isConfigured()) {
             $this->warn('NITS field mapping is not configured (services.nits.fields); no positions stored.');
 
@@ -39,16 +33,33 @@ class PollVehicleLocations extends Command
         $to = now()->setTimezone($tz);
         $from = $to->copy()->subMinutes(max(1, (int) $this->option('minutes')));
 
-        $vehicles = Vehicle::withoutGlobalScopes()->whereNotNull('tracker_device_number')->get();
-        $totals = ['accepted' => 0, 'duplicate' => 0, 'rejected' => 0, 'unmapped' => 0, 'failed' => 0];
+        $vehicles = Vehicle::withoutGlobalScopes()->with('zone')->whereNotNull('tracker_device_number')->get();
+        $totals = ['accepted' => 0, 'duplicate' => 0, 'rejected' => 0, 'unmapped' => 0, 'failed' => 0, 'no_account' => 0];
 
         foreach ($vehicles as $vehicle) {
+            // The vendor only returns devices that belong to the account, so each
+            // zone uses its own account and URL. Zones without one fall back to the
+            // default in .env.
+            $account = $vehicle->zone?->nits_user_name ?: config('services.nits.user_name');
+            $url = $vehicle->zone?->nits_api_url ?: config('services.nits.base_url');
+
+            if (blank($account)) {
+                $totals['no_account']++;
+                Log::warning('Vehicle tracker skipped: no vendor account for its zone', [
+                    'vehicle_id' => $vehicle->id,
+                    'zone_id' => $vehicle->zone_id,
+                ]);
+
+                continue;
+            }
+
             try {
-                $raw = $client->fetchWindow($vehicle->tracker_device_number, $from, $to);
+                $raw = $client->fetchWindow($vehicle->tracker_device_number, $from, $to, $account, $url);
             } catch (TrackerUnavailableException $e) {
                 $totals['failed']++;
                 Log::warning('Vehicle tracker poll failed', [
                     'vehicle_id' => $vehicle->id,
+                    'zone' => $vehicle->zone?->code,
                     'device' => $this->maskDevice($vehicle->tracker_device_number),
                     'reason' => $e->getMessage(),
                 ]);
@@ -73,13 +84,14 @@ class PollVehicleLocations extends Command
         }
 
         $this->info(sprintf(
-            'Vehicles polled: %d. Accepted: %d, duplicate: %d, rejected: %d, unmapped: %d, failed: %d.',
+            'Vehicles polled: %d. Accepted: %d, duplicate: %d, rejected: %d, unmapped: %d, failed: %d, no account: %d.',
             $vehicles->count(),
             $totals['accepted'],
             $totals['duplicate'],
             $totals['rejected'],
             $totals['unmapped'],
             $totals['failed'],
+            $totals['no_account'],
         ));
 
         return self::SUCCESS;
