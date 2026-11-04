@@ -25,6 +25,7 @@ use App\Http\Controllers\UserController;
 use App\Http\Controllers\UserGroupController;
 use App\Http\Controllers\VehicleController;
 use App\Http\Controllers\VehicleDowntimeController;
+use App\Http\Controllers\VehicleLocationController;
 use App\Http\Controllers\VehicleRouteController;
 use App\Http\Controllers\VendorController;
 use App\Http\Controllers\ZoneController;
@@ -82,6 +83,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('vehicles/{vehicle}/downtimes/{downtime}/end', [VehicleDowntimeController::class, 'end'])->name('vehicles.downtimes.end');
     Route::delete('vehicles/{vehicle}/downtimes/{downtime}', [VehicleDowntimeController::class, 'destroy'])->name('vehicles.downtimes.destroy');
     Route::post('/vehicles/{vehicle}/assign-driver', [VehicleController::class, 'assignDriver'])->name('vehicles.assign-driver');
+    Route::get('/vehicles-locations', [VehicleLocationController::class, 'index'])->name('vehicles.locations');
 
     Route::resource('vendors', VendorController::class);
 

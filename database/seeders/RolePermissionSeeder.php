@@ -48,6 +48,7 @@ class RolePermissionSeeder extends Seeder
                 'delete-vehicles',
                 'assign-vehicles',
                 'export-vehicles',
+                'view-vehicle-tracking',
                 'manage-vehicle-downtime',
             ],
 
@@ -210,6 +211,7 @@ class RolePermissionSeeder extends Seeder
                 'check-in-trips', 'check-out-trips',
                 'capture-passenger-attendance', 'correct-passenger-attendance',
                 'view-vehicles', 'create-vehicles', 'edit-vehicles', 'assign-vehicles', 'export-vehicles',
+                'view-vehicle-tracking',
                 'manage-vehicle-downtime',
                 'view-drivers', 'create-drivers', 'edit-drivers', 'export-drivers', 'import-drivers',
                 'view-vendors', 'create-vendors', 'edit-vendors',
@@ -226,7 +228,7 @@ class RolePermissionSeeder extends Seeder
             // and reports across the organisation, changes nothing
             'management' => [
                 'view-trips', 'view-own-trips', 'create-trips',
-                'view-vehicles', 'view-drivers', 'view-vendors', 'view-routes', 'view-factories',
+                'view-vehicles', 'view-vehicle-tracking', 'view-drivers', 'view-vendors', 'view-routes', 'view-factories',
                 'view-complaints', 'create-complaints',
                 'view-departments',
                 'view-reports', 'export-reports',
