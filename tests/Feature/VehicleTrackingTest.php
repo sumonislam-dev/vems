@@ -352,3 +352,22 @@ it('serves the live tracking page only to users with view-vehicle-tracking', fun
 
     $this->actingAs($user)->get(route('vehicles.tracking'))->assertForbidden();
 });
+
+it('includes the zone of each vehicle position for the zone filter', function () {
+    Permission::firstOrCreate(['name' => 'view-vehicle-tracking', 'guard_name' => 'web']);
+    Permission::firstOrCreate(['name' => 'view-all-zones', 'guard_name' => 'web']);
+    app()[PermissionRegistrar::class]->forgetCachedPermissions();
+
+    $user = User::factory()->create(['user_type' => 'employee', 'status' => 'active']);
+    $user->givePermissionTo(['view-vehicle-tracking', 'view-all-zones']);
+
+    $zoneId = testZoneId();
+    $vehicle = trackedVehicle(['zone_id' => $zoneId]);
+    DB::table('vehicles')->where('id', $vehicle->id)->update(['last_latitude' => 23.8, 'last_longitude' => 90.4, 'last_location_at' => now()]);
+
+    $this->actingAs($user)
+        ->getJson(route('vehicles.locations'))
+        ->assertOk()
+        ->assertJsonPath('data.0.zone_id', $zoneId)
+        ->assertJsonPath('data.0.zone', 'Test Zone');
+});
