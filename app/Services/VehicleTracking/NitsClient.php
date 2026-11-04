@@ -18,14 +18,19 @@ class NitsClient
      *
      * @throws TrackerUnavailableException
      */
-    public function fetchWindow(string $deviceNumber, CarbonInterface $from, CarbonInterface $to): array
-    {
+    public function fetchWindow(
+        string $deviceNumber,
+        CarbonInterface $from,
+        CarbonInterface $to,
+        ?string $account = null,
+        ?string $url = null,
+    ): array {
         $tz = config('services.nits.timezone');
 
         try {
             $response = Http::timeout((int) config('services.nits.timeout'))
-                ->get(config('services.nits.base_url'), [
-                    'user_name' => config('services.nits.user_name'),
+                ->get($url ?: config('services.nits.base_url'), [
+                    'user_name' => $account ?: config('services.nits.user_name'),
                     'device_number' => $deviceNumber,
                     'date' => $from->copy()->setTimezone($tz)->toDateString(),
                     's_time' => $from->copy()->setTimezone($tz)->format('H:i:s'),
@@ -57,6 +62,12 @@ class NitsClient
 
         if (! is_array($json)) {
             throw new TrackerUnavailableException('Vendor API response is not JSON.');
+        }
+
+        // The vendor answers "success": 0 ("Wrong Information") when the account
+        // does not hold this device. That is a configuration error, not "no data".
+        if (array_key_exists('success', $json) && in_array($json['success'], [0, false, '0'], true)) {
+            throw new TrackerUnavailableException('Vendor rejected this account or device.');
         }
 
         $key = config('services.nits.records_key');

@@ -2,6 +2,7 @@
 
 use App\Models\User;
 use App\Models\Vehicle;
+use App\Models\Zone;
 use App\Services\VehicleTracking\NitsClient;
 use App\Services\VehicleTracking\NitsPointMapper;
 use App\Services\VehicleTracking\TrackerUnavailableException;
@@ -370,4 +371,102 @@ it('includes the zone of each vehicle position for the zone filter', function ()
         ->assertOk()
         ->assertJsonPath('data.0.zone_id', $zoneId)
         ->assertJsonPath('data.0.zone', 'Test Zone');
+});
+
+function zoneWithNits(string $code, ?string $account, ?string $url): Zone
+{
+    return Zone::create([
+        'name' => 'Zone '.$code,
+        'code' => $code,
+        'is_active' => true,
+        'nits_user_name' => $account,
+        'nits_api_url' => $url,
+    ]);
+}
+
+it('polls each vehicle with its own zone account and URL', function () {
+    useNitsFields();
+    config()->set('services.nits.user_name', null);
+
+    $dhaka = zoneWithNits('DHK-T', 'rscbd', 'https://vendor.test/rscbd.php');
+    $ctg = zoneWithNits('CTG-T', 'rscbdctg', 'https://vendor.test/rscbdctg.php');
+
+    $dhakaVehicle = trackedVehicle(['zone_id' => $dhaka->id, 'tracker_device_number' => '25847882']);
+    $ctgVehicle = trackedVehicle(['zone_id' => $ctg->id, 'tracker_device_number' => '87880514']);
+
+    Http::fake(['vendor.test/*' => Http::response('<pre>[]</pre>', 200)]);
+
+    $this->artisan('vems:poll-vehicle-locations')->assertSuccessful();
+
+    Http::assertSent(fn ($r) => str_starts_with($r->url(), 'https://vendor.test/rscbd.php')
+        && $r['user_name'] === 'rscbd' && $r['device_number'] === '25847882');
+    Http::assertSent(fn ($r) => str_starts_with($r->url(), 'https://vendor.test/rscbdctg.php')
+        && $r['user_name'] === 'rscbdctg' && $r['device_number'] === '87880514');
+    expect($dhakaVehicle->id)->not->toBe($ctgVehicle->id);
+});
+
+it('falls back to the default account for a zone without one', function () {
+    useNitsFields();
+    config()->set('services.nits.base_url', 'https://vendor.test/default.php');
+
+    $zone = zoneWithNits('NOA-T', null, null);
+    trackedVehicle(['zone_id' => $zone->id, 'tracker_device_number' => '33803090']);
+
+    Http::fake(['vendor.test/*' => Http::response('<pre>[]</pre>', 200)]);
+
+    $this->artisan('vems:poll-vehicle-locations')->assertSuccessful();
+
+    Http::assertSent(fn ($r) => str_starts_with($r->url(), 'https://vendor.test/default.php')
+        && $r['user_name'] === 'test-account');
+});
+
+it('skips a vehicle whose zone has no account and no default', function () {
+    useNitsFields();
+    config()->set('services.nits.user_name', null);
+
+    $zone = zoneWithNits('NON-T', null, null);
+    trackedVehicle(['zone_id' => $zone->id]);
+
+    Http::fake();
+
+    $this->artisan('vems:poll-vehicle-locations')->assertSuccessful();
+
+    Http::assertNothingSent();
+});
+
+it('counts a rejected account as a failure instead of no data', function () {
+    useNitsFields();
+    config()->set('services.nits.base_url', 'https://vendor.test/api.php');
+
+    $zone = zoneWithNits('WRG-T', 'rscbd', 'https://vendor.test/api.php');
+    $vehicle = trackedVehicle(['zone_id' => $zone->id, 'tracker_device_number' => '87880514']);
+
+    Http::fake(['vendor.test/*' => Http::response('<pre>{"success": 0, "message": "Wrong Information"}</pre>', 200)]);
+
+    $this->artisan('vems:poll-vehicle-locations')
+        ->expectsOutputToContain('failed: 1')
+        ->assertSuccessful();
+
+    expect(DB::table('vehicle_locations')->where('vehicle_id', $vehicle->id)->count())->toBe(0);
+});
+
+it('saves the vendor account and URL on a zone through the zone form route', function () {
+    Permission::firstOrCreate(['name' => 'edit-zones', 'guard_name' => 'web']);
+    app()[PermissionRegistrar::class]->forgetCachedPermissions();
+
+    $user = User::factory()->create(['user_type' => 'employee', 'status' => 'active']);
+    $user->givePermissionTo('edit-zones');
+    $zone = Zone::create(['name' => 'Form Zone', 'code' => 'FRM', 'is_active' => true]);
+
+    $this->actingAs($user)->patch(route('zones.update', $zone), [
+        'name' => 'Form Zone',
+        'code' => 'FRM',
+        'is_active' => '1',
+        'nits_user_name' => 'rscbdctg',
+        'nits_api_url' => 'https://atom.nits.com.bd:8080/ntrack/nits_api/rscbdctg.php',
+    ])->assertRedirect();
+
+    $zone->refresh();
+    expect($zone->nits_user_name)->toBe('rscbdctg')
+        ->and($zone->nits_api_url)->toBe('https://atom.nits.com.bd:8080/ntrack/nits_api/rscbdctg.php');
 });

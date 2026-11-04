@@ -23,6 +23,8 @@ class StoreZoneRequest extends FormRequest
             'name' => ['required', 'string', 'max:255', 'unique:zones'],
             'code' => ['required', 'string', 'max:10', 'unique:zones'],
             'is_active' => ['required', 'boolean'],
+            'nits_user_name' => ['nullable', 'string', 'max:100'],
+            'nits_api_url' => ['nullable', 'url:https', 'max:255'],
         ];
     }
 

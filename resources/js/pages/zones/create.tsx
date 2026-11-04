@@ -13,6 +13,8 @@ export default function CreateZone() {
         name: '',
         code: '',
         is_active: '1',
+        nits_user_name: '',
+        nits_api_url: '',
     });
 
     const generateCode = (name: string) => {
@@ -97,6 +99,35 @@ export default function CreateZone() {
                                             />
                                             {errors.code && <p className="text-sm text-red-600">{errors.code}</p>}
                                             <p className="text-sm text-gray-500">Unique identifier for the zone</p>
+                                        </div>
+                                        <div className="space-y-2 md:col-span-2">
+                                            <Label htmlFor="nits_user_name">Vendor GPS account</Label>
+                                            <Input
+                                                id="nits_user_name"
+                                                type="text"
+                                                placeholder="e.g. rscbdctg"
+                                                value={data.nits_user_name}
+                                                onChange={(e) => setData('nits_user_name', e.target.value)}
+                                                className={errors.nits_user_name ? 'border-red-500' : ''}
+                                            />
+                                            {errors.nits_user_name && <p className="text-sm text-red-600">{errors.nits_user_name}</p>}
+                                            <p className="text-sm text-gray-500">
+                                                The NITS account that holds this zone's tracker devices. Leave blank to use the default account.
+                                            </p>
+                                        </div>
+
+                                        <div className="space-y-2 md:col-span-2">
+                                            <Label htmlFor="nits_api_url">Vendor API URL</Label>
+                                            <Input
+                                                id="nits_api_url"
+                                                type="url"
+                                                placeholder="https://atom.nits.com.bd:8080/ntrack/nits_api/rscbdctg.php"
+                                                value={data.nits_api_url}
+                                                onChange={(e) => setData('nits_api_url', e.target.value)}
+                                                className={errors.nits_api_url ? 'border-red-500' : ''}
+                                            />
+                                            {errors.nits_api_url && <p className="text-sm text-red-600">{errors.nits_api_url}</p>}
+                                            <p className="text-sm text-gray-500">Leave blank to use the default API URL.</p>
                                         </div>
                                     </div>
                                 </CardContent>

@@ -14,6 +14,8 @@ class Zone extends Model
         'name',
         'code',
         'is_active',
+        'nits_user_name',
+        'nits_api_url',
     ];
 
     protected $casts = [
