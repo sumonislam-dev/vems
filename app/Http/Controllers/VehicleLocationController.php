@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Vehicle;
 use App\Models\VehicleLocation;
+use App\Models\Zone;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -34,15 +35,20 @@ class VehicleLocationController extends Controller implements HasMiddleware
     {
         return Inertia::render('vehicles/tracking', [
             'staleAfterMinutes' => self::STALE_AFTER_MINUTES,
+            'zones' => Zone::selectableBy()->map(fn (Zone $z) => [
+                'id' => $z->id,
+                'name' => $z->name,
+            ])->values(),
         ]);
     }
 
     public function index(): JsonResponse
     {
         $vehicles = Vehicle::query()
+            ->with('zone:id,name')
             ->whereNotNull('last_location_at')
             ->orderBy('registration_number')
-            ->get(['id', 'registration_number', 'brand', 'model', 'status', 'last_latitude', 'last_longitude', 'last_location_at', 'last_speed_kmh']);
+            ->get(['id', 'registration_number', 'brand', 'model', 'status', 'zone_id', 'last_latitude', 'last_longitude', 'last_location_at', 'last_speed_kmh']);
 
         return response()->json([
             'data' => $vehicles->map(fn (Vehicle $v) => [
@@ -50,6 +56,8 @@ class VehicleLocationController extends Controller implements HasMiddleware
                 'registration_number' => $v->registration_number,
                 'name' => trim($v->brand.' '.$v->model),
                 'status' => $v->status,
+                'zone_id' => $v->zone_id,
+                'zone' => $v->zone?->name,
                 'latitude' => (float) $v->last_latitude,
                 'longitude' => (float) $v->last_longitude,
                 'speed_kmh' => $v->last_speed_kmh !== null ? (float) $v->last_speed_kmh : null,

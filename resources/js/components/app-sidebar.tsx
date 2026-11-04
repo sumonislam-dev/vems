@@ -17,7 +17,7 @@ import {
     FileSpreadsheet,
     Gauge,
     Globe,
-    Navigation,
+    Radar,
     History,
     LayoutGrid,
     MapPin,
@@ -60,7 +60,7 @@ const navSections: { label: string; items: NavItem[] }[] = [
         label: 'Fleet',
         items: [
             { title: 'Vehicles', href: '/vehicles', icon: Car, permission: 'view-vehicles' },
-            { title: 'Live Tracking', href: '/vehicles-tracking', icon: Navigation, permission: 'view-vehicle-tracking' },
+            { title: 'Live Tracking', href: '/vehicles-tracking', icon: Radar, permission: 'view-vehicle-tracking' },
             { title: 'Drivers', href: '/drivers', icon: UserCheck, permission: 'view-drivers' },
             { title: 'Vendors', href: '/vendors', icon: Building2, permission: 'view-vendors' },
             { title: 'Routes', href: '/routes', icon: Route, permission: 'view-routes' },
