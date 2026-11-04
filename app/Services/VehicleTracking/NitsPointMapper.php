@@ -22,7 +22,7 @@ class NitsPointMapper
 
         $latitude = $this->value($raw, $fields['latitude'] ?? null);
         $longitude = $this->value($raw, $fields['longitude'] ?? null);
-        $time = $this->value($raw, $fields['time'] ?? null);
+        $time = $this->timestamp($raw, $fields);
 
         if (! is_numeric($latitude) || ! is_numeric($longitude) || $time === null) {
             return null;
@@ -64,6 +64,26 @@ class NitsPointMapper
         return filled($fields['latitude'] ?? null)
             && filled($fields['longitude'] ?? null)
             && filled($fields['time'] ?? null);
+    }
+
+    /**
+     * The vendor sends the date and the time in separate fields, so they are
+     * joined when a date field is mapped. A time alone is used as-is.
+     *
+     * @param  array<string, mixed>  $raw
+     * @param  array<string, mixed>  $fields
+     */
+    private function timestamp(array $raw, array $fields): ?string
+    {
+        $time = $this->value($raw, $fields['time'] ?? null);
+
+        if ($time === null || $time === '') {
+            return null;
+        }
+
+        $date = $this->value($raw, $fields['date'] ?? null);
+
+        return $date !== null && $date !== '' ? trim($date.' '.$time) : (string) $time;
     }
 
     private function toKmh(float $speed): float

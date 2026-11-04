@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\Log;
  */
 class PollVehicleLocations extends Command
 {
-    protected $signature = 'vems:poll-vehicle-locations {--minutes=5 : Length of the window to fetch, in minutes}';
+    protected $signature = 'vems:poll-vehicle-locations {--minutes=15 : Length of the window to fetch, in minutes}';
 
     protected $description = 'Fetch recent GPS positions from the vendor tracker API';
 

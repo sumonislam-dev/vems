@@ -83,7 +83,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('vehicles/{vehicle}/downtimes/{downtime}/end', [VehicleDowntimeController::class, 'end'])->name('vehicles.downtimes.end');
     Route::delete('vehicles/{vehicle}/downtimes/{downtime}', [VehicleDowntimeController::class, 'destroy'])->name('vehicles.downtimes.destroy');
     Route::post('/vehicles/{vehicle}/assign-driver', [VehicleController::class, 'assignDriver'])->name('vehicles.assign-driver');
+    Route::get('/vehicles-tracking', [VehicleLocationController::class, 'page'])->name('vehicles.tracking');
     Route::get('/vehicles-locations', [VehicleLocationController::class, 'index'])->name('vehicles.locations');
+    Route::get('/vehicles-locations/{vehicle}/trail', [VehicleLocationController::class, 'trail'])->name('vehicles.trail');
 
     Route::resource('vendors', VendorController::class);
 
