@@ -1,5 +1,6 @@
 import { AttendanceStatusCard } from '@/components/attendance-status-card';
 import { MyComplaintsCard, type MyComplaintsCardProps } from '@/components/my-complaints-card';
+import { TripLastPositionButton } from '@/components/trip-last-position-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -62,19 +63,19 @@ const driverStatusColor = (status: string) => {
 
 function TripListItem({ trip }: { trip: DriverTripSummary }) {
     return (
-        <Link
-            href={route('trips.show', trip.id)}
-            className="flex items-center justify-between rounded-lg border p-3 transition-shadow hover:shadow-sm"
-        >
-            <div>
-                <p className="text-sm font-medium text-foreground">{trip.trip_number}</p>
-                <p className="text-xs text-muted-foreground">
-                    {trip.scheduled_date}
-                    {trip.scheduled_start_time ? ` • ${trip.scheduled_start_time}` : ''} • {trip.schedule_type}
-                </p>
-            </div>
-            <Badge className={tripStatusColor(trip.status)}>{trip.status.replace('_', ' ')}</Badge>
-        </Link>
+        <div className="flex items-center gap-2 rounded-lg border p-3 transition-shadow hover:shadow-sm">
+            <Link href={route('trips.show', trip.id)} className="flex min-w-0 flex-1 items-center justify-between gap-3">
+                <div>
+                    <p className="text-sm font-medium text-foreground">{trip.trip_number}</p>
+                    <p className="text-xs text-muted-foreground">
+                        {trip.scheduled_date}
+                        {trip.scheduled_start_time ? ` • ${trip.scheduled_start_time}` : ''} • {trip.schedule_type}
+                    </p>
+                </div>
+                <Badge className={tripStatusColor(trip.status)}>{trip.status.replace('_', ' ')}</Badge>
+            </Link>
+            <TripLastPositionButton tripId={trip.id} />
+        </div>
     );
 }
 
