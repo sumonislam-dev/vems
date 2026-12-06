@@ -51,14 +51,14 @@ function toStatusSummary(record: AttendanceRecord | null, mode: 'biometric' | 's
     };
 }
 
-export default function AttendanceIndex({ attendanceMode, today, history, factories }: AttendancePageProps) {
+export default function AttendanceIndex({ attendanceMode, today, history }: AttendancePageProps) {
     return (
         <AppSidebarLayout breadcrumbs={breadcrumbs}>
             <Head title="Attendance" />
             <div className="flex flex-col gap-6 p-6">
                 <PageHeader title="Attendance" description="Your daily check-in, breaks, and check-out history" />
 
-                <AttendanceStatusCard status={toStatusSummary(today, attendanceMode)} factories={factories} />
+                <AttendanceStatusCard status={toStatusSummary(today, attendanceMode)} />
 
                 <Card>
                     <CardHeader>

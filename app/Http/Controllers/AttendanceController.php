@@ -59,51 +59,13 @@ class AttendanceController extends Controller implements HasMiddleware
     }
 
     /**
-     * §3.1: one Check In action. Fans out to trip_passenger_events when a
-     * pending or already-boarded trip pickup applies today; attendance-only
-     * otherwise.
+     * The day is no longer opened from the office. It opens when the employee
+     * checks in on a counted trip (training, inspection, complaints, incident
+     * inspection) — see TripDayAttendance and TripPassengerController::checkIn().
      */
     public function checkIn(Request $request)
     {
-        $user = $request->user();
-        $validated = $request->validate([
-            'latitude' => 'nullable|numeric|between:-90,90',
-            'longitude' => 'nullable|numeric|between:-180,180',
-            'gps_accuracy_meters' => 'nullable|numeric|min:0',
-            'device_id' => 'nullable|string|max:255',
-            'idempotency_key' => 'nullable|string|max:255',
-        ]);
-
-        $record = $this->todaysRecord($user, createIfMissing: true);
-
-        if (in_array($record->status, ['checked_in', 'on_break'], true)) {
-            return back()->with('error', 'You are already checked in today.');
-        }
-
-        $tripEvent = $this->resolveTripFanOut($user, $validated, 'check_in');
-
-        try {
-            $event = $record->checkIn(array_merge($validated, [
-                'ip_address' => $request->ip(),
-                'source' => 'self_service',
-                'actor_user_id' => $user->id,
-                'related_trip_passenger_event_id' => $tripEvent?->id,
-            ]));
-        } catch (\RuntimeException $e) {
-            return back()->with('error', $e->getMessage());
-        }
-
-        $this->attachResolvedLocation($event);
-        $this->flagIfOutsideGeofence($record, $event);
-
-        if ($tripEvent) {
-            $record->update([
-                'used_transport' => true,
-                'trip_passenger_event_id' => $tripEvent->id,
-            ]);
-        }
-
-        return back()->with('success', 'Checked in successfully.');
+        return back()->with('error', 'Attendance counts from your trip. Check in on a started training, inspection, complaints or incident inspection trip.');
     }
 
     /**
@@ -479,9 +441,10 @@ class AttendanceController extends Controller implements HasMiddleware
                     'actor_user_id' => $user->id,
                 ];
 
+                // The office check-in/out is already recording the day, so don't let the trip sync record it again
                 $event = $direction === 'check_in'
-                    ? $tripPassenger->markAsBoarded($eventAttributes)
-                    : $tripPassenger->markAsDropped($eventAttributes);
+                    ? $tripPassenger->markAsBoarded($eventAttributes, openDay: false)
+                    : $tripPassenger->markAsDropped($eventAttributes, closeDay: false);
             } else {
                 // Already recorded by someone else (e.g. a driver) — link-only, no duplicate write.
                 $event = $tripPassenger->passengerEvents()

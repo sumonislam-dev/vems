@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Enums\TripStatus;
-use App\Models\AttendanceRecord;
 use App\Models\Trip;
 use App\Models\TripRecurringGroup;
 use App\Notifications\TripStatusUpdated;
@@ -47,22 +46,6 @@ class TripStateController extends Controller implements HasMiddleware
     }
 
     /**
-     * Passengers already checked in for the day board the trip when it starts,
-     * so they don't check in to each trip separately.
-     */
-    private function boardCheckedInPassengers(Trip $trip, ?int $actorId): void
-    {
-        $trip->passengers()
-            ->whereIn('status', ['pending', 'no_show'])
-            ->get()
-            ->filter(fn ($passenger) => $this->isCheckedInToday($passenger->user_id))
-            ->each(fn ($passenger) => $passenger->markAsBoarded([
-                'source' => 'trip_start',
-                'actor_user_id' => $actorId,
-            ]));
-    }
-
-    /**
      * Boarded passengers get off when the trip completes, so the next trip
      * boards them fresh when it starts.
      */
@@ -75,14 +58,6 @@ class TripStateController extends Controller implements HasMiddleware
                 'source' => 'trip_complete',
                 'actor_user_id' => $actorId,
             ]));
-    }
-
-    private function isCheckedInToday(int $userId): bool
-    {
-        return AttendanceRecord::where('user_id', $userId)
-            ->whereDate('work_date', today()->toDateString())
-            ->whereIn('status', ['checked_in', 'on_break'])
-            ->exists();
     }
 
     /**
@@ -198,7 +173,6 @@ class TripStateController extends Controller implements HasMiddleware
             ]);
 
             $trip->startTrip($validated['odometer_start'] ?? null);
-            $this->boardCheckedInPassengers($trip, $request->user()?->id);
 
             return back()->with('success', 'Trip started successfully!');
         } catch (ValidationException $e) {
