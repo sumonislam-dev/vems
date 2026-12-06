@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Enums\TripStatus;
-use App\Models\AttendanceRecord;
 use App\Models\Trip;
 use App\Models\TripPassenger;
 use App\Models\TripPassengerEvent;
@@ -32,6 +31,11 @@ class TripPassengerController extends Controller implements HasMiddleware
         $this->authorizeCheckInOut($request->user(), $trip, $tripPassenger);
         $this->ensurePassengerBelongsToTrip($trip, $tripPassenger);
         $this->ensureTripAcceptsAttendance($trip);
+
+        // Attendance is recorded from the trip: check-in opens only when it has started
+        if ($trip->status !== TripStatus::InProgress->value) {
+            return back()->with('error', 'Check-in opens when the trip starts.');
+        }
 
         if (! in_array($tripPassenger->status, ['pending', 'no_show'])) {
             return back()->with('error', 'Passenger has already checked in.');
@@ -192,12 +196,6 @@ class TripPassengerController extends Controller implements HasMiddleware
 
         if ($isSelf && ! $canManageTrip && $user->can('capture-own-trip-attendance')) {
             abort_unless($trip->status === TripStatus::InProgress->value, 403);
-
-            // Trip boarding rides on the day check-in, so the day must be open first
-            abort_unless(AttendanceRecord::where('user_id', $user->id)
-                ->whereDate('work_date', today()->toDateString())
-                ->whereIn('status', ['checked_in', 'on_break'])
-                ->exists(), 403);
 
             return;
         }

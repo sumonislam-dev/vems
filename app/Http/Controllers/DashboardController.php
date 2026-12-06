@@ -158,7 +158,7 @@ class DashboardController extends Controller
             'break_minutes' => $record?->break_minutes ?? 0,
             'net_minutes' => $record?->net_minutes,
             'overtime_minutes' => $record?->overtime_minutes ?? 0,
-            'trips' => $this->buildTodayTripRows($user, in_array($record?->status, ['checked_in', 'on_break'], true)),
+            'trips' => $this->buildTodayTripRows($user),
         ];
     }
 
@@ -173,7 +173,7 @@ class DashboardController extends Controller
      *
      * @return list<array<string, mixed>>
      */
-    protected function buildTodayTripRows(User $user, bool $dayOpen): array
+    protected function buildTodayTripRows(User $user): array
     {
         $trips = Trip::query()
             ->whereDate('scheduled_date', today()->toDateString())
@@ -195,7 +195,7 @@ class DashboardController extends Controller
 
         $canStart = $user->can('check-in-trips');
 
-        $rows = $trips->map(function (Trip $trip) use ($user, $canStart, $dayOpen) {
+        $rows = $trips->map(function (Trip $trip) use ($user, $canStart) {
             $status = $trip->status;
             $isDriver = $trip->vehicle?->driver_id === $user->id;
             $passenger = $trip->passengers->first();
@@ -216,7 +216,7 @@ class DashboardController extends Controller
 
             // Driver row wins if the user drives this trip, even if they're also listed as a passenger
             if ($row['role'] === 'driver') {
-                $row['action'] = $dayOpen && $canStart && in_array($status, TripStatus::upcoming(), true) ? 'start' : null;
+                $row['action'] = $canStart && in_array($status, TripStatus::upcoming(), true) ? 'start' : null;
 
                 return $row;
             }
@@ -227,8 +227,8 @@ class DashboardController extends Controller
             $row['stop_name'] = $isPickup ? $passenger->pickupStop?->name : $passenger->dropoffStop?->name;
             $row['done'] = $row['done'] || $passenger->status === 'completed';
 
-            // Boarding is covered by the day check-in, so a trip action only makes sense while the day is open
-            if ($dayOpen && $status === TripStatus::InProgress->value) {
+            // Check-in opens only once the trip has started; boarding opens the day
+            if ($status === TripStatus::InProgress->value) {
                 $row['action'] = $isPickup ? 'check_in' : ($passenger->status === 'boarded' ? 'check_out' : null);
             }
 

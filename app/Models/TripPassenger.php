@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\TripDayAttendance;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -59,24 +60,41 @@ class TripPassenger extends Model
     }
 
     // Helper Methods
-    public function markAsBoarded(array $eventAttributes = []): TripPassengerEvent
+    /**
+     * $openDay: boarding opens the passenger's attendance day. Pass false when
+     * the caller is already recording the day itself (the office check-in).
+     */
+    public function markAsBoarded(array $eventAttributes = [], bool $openDay = true): TripPassengerEvent
     {
         $eventTime = $eventAttributes['event_time'] ?? now();
 
-        return $this->recordPassengerEvent('check_in', $eventAttributes, [
+        $event = $this->recordPassengerEvent('check_in', $eventAttributes, [
             'status' => 'boarded',
             'boarded_at' => $eventTime,
         ]);
+
+        if ($openDay) {
+            TripDayAttendance::boarded($this, $eventTime, $eventAttributes['actor_user_id'] ?? null, $event->id);
+        }
+
+        return $event;
     }
 
-    public function markAsDropped(array $eventAttributes = []): TripPassengerEvent
+    /** $closeDay: getting off may close the passenger's day; false when the caller records the day itself */
+    public function markAsDropped(array $eventAttributes = [], bool $closeDay = true): TripPassengerEvent
     {
         $eventTime = $eventAttributes['event_time'] ?? now();
 
-        return $this->recordPassengerEvent('check_out', $eventAttributes, [
+        $event = $this->recordPassengerEvent('check_out', $eventAttributes, [
             'status' => 'completed',
             'dropped_at' => $eventTime,
         ]);
+
+        if ($closeDay) {
+            TripDayAttendance::dropped($this, $eventTime, $eventAttributes['actor_user_id'] ?? null);
+        }
+
+        return $event;
     }
 
     public function markAsNoShow(array $eventAttributes = []): TripPassengerEvent

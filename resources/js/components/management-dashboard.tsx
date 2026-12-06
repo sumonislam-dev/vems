@@ -145,7 +145,6 @@ export interface ManagementDashboardProps {
 
 export function ManagementDashboard({
     attendanceStatus,
-    factories,
     moduleStats,
     roleStats,
     recentActivities,
@@ -196,7 +195,7 @@ export function ManagementDashboard({
     return (
         <div className="space-y-6 p-6">
             {/* Attendance status — single always-visible widget, see docs/ATTENDANCE_SYSTEM_PLAN.md §11.1 */}
-            {attendanceStatus && <AttendanceStatusCard status={attendanceStatus} factories={factories} />}
+            {attendanceStatus && <AttendanceStatusCard status={attendanceStatus} />}
 
             {/* Header */}
             <div className="flex items-center justify-between">

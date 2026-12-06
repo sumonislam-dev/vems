@@ -44,13 +44,13 @@ const tripStatusColor = (status: string) => {
     }
 };
 
-export function EmployeeDashboard({ attendanceStatus, factories, myTrips, myComplaints }: EmployeeDashboardProps) {
+export function EmployeeDashboard({ attendanceStatus, myTrips, myComplaints }: EmployeeDashboardProps) {
     const { auth } = usePage<SharedData>().props;
     const permissions = auth.permissions ?? [];
 
     return (
         <div className="space-y-6 p-6">
-            {attendanceStatus && <AttendanceStatusCard status={attendanceStatus} factories={factories} />}
+            {attendanceStatus && <AttendanceStatusCard status={attendanceStatus} />}
 
             <div>
                 <h1 className="text-3xl font-bold text-foreground">My Dashboard</h1>

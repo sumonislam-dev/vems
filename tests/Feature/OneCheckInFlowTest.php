@@ -41,19 +41,6 @@ function oneCheckInDay(User $user, string $status): void
     AttendanceRecord::create(['user_id' => $user->id, 'work_date' => today()->toDateString(), 'status' => $status]);
 }
 
-it('a day check-in boards the employee on every trip running right now', function () {
-    $employee = oneCheckInUser(['capture-own-attendance', 'view-own-trips']);
-    $first = oneCheckInTrip(['scheduled_start_time' => '07:30:00', 'trip_type' => 'Pick-up']);
-    $second = oneCheckInTrip(['scheduled_start_time' => '11:00:00', 'trip_type' => 'Inspection']);
-    $firstRow = TripPassenger::create(['trip_id' => $first->id, 'user_id' => $employee->id, 'status' => 'pending']);
-    $secondRow = TripPassenger::create(['trip_id' => $second->id, 'user_id' => $employee->id, 'status' => 'pending']);
-
-    $this->actingAs($employee)->post('/attendance/check-in', ['idempotency_key' => 'day-in-1'])->assertRedirect();
-
-    expect($firstRow->fresh()->status)->toBe('boarded');
-    expect($secondRow->fresh()->status)->toBe('boarded');
-});
-
 it('a day check-out drops the employee from every trip still boarded', function () {
     $employee = oneCheckInUser(['capture-own-attendance', 'view-own-trips']);
     oneCheckInDay($employee, 'checked_in');
@@ -68,25 +55,84 @@ it('a day check-out drops the employee from every trip still boarded', function 
     expect($secondRow->fresh()->status)->toBe('completed');
 });
 
-it('starting a trip boards passengers who are already checked in for the day, not the others', function () {
+it('starting a trip boards nobody; each passenger checks in on the trip itself', function () {
     $driver = oneCheckInUser(['check-in-trips', 'view-own-trips']);
     $vehicle = Vehicle::create([
         'brand' => 'Toyota', 'model' => 'Hiace', 'registration_number' => 'ST-'.uniqid(),
         'is_active' => true, 'status' => 'available', 'driver_id' => $driver->id,
     ]);
-    $inOffice = User::factory()->create(['user_type' => 'employee']);
-    $notInOffice = User::factory()->create(['user_type' => 'employee']);
-    oneCheckInDay($inOffice, 'checked_in');
+    $passenger = oneCheckInUser(['view-own-trips', 'capture-own-trip-attendance']);
 
     $trip = oneCheckInTrip(['status' => 'approved', 'vehicle_id' => $vehicle->id]);
-    $inRow = TripPassenger::create(['trip_id' => $trip->id, 'user_id' => $inOffice->id, 'status' => 'pending']);
-    $outRow = TripPassenger::create(['trip_id' => $trip->id, 'user_id' => $notInOffice->id, 'status' => 'pending']);
+    $row = TripPassenger::create(['trip_id' => $trip->id, 'user_id' => $passenger->id, 'status' => 'pending']);
 
     $this->actingAs($driver)->post(route('trips.start', $trip->id))->assertRedirect();
 
     expect($trip->fresh()->status)->toBe('in_progress');
-    expect($inRow->fresh()->status)->toBe('boarded');
-    expect($outRow->fresh()->status)->toBe('pending');
+    expect($row->fresh()->status)->toBe('pending');
+
+    $this->actingAs($passenger)
+        ->post(route('trips.passengers.check-in', ['trip' => $trip->id, 'tripPassenger' => $row->id]))
+        ->assertRedirect();
+
+    expect($row->fresh()->status)->toBe('boarded');
+    expect(AttendanceRecord::where('user_id', $passenger->id)->whereDate('work_date', today())->value('status'))->toBe('checked_in');
+});
+
+it('boarding a trip opens the day, and getting off the last trip closes it', function () {
+    $employee = oneCheckInUser(['view-own-trips', 'capture-own-trip-attendance']);
+    $morning = oneCheckInTrip(['trip_type' => 'training']);
+    $afternoon = oneCheckInTrip(['trip_type' => 'inspection']);
+    $morningRow = TripPassenger::create(['trip_id' => $morning->id, 'user_id' => $employee->id, 'status' => 'pending']);
+    $afternoonRow = TripPassenger::create(['trip_id' => $afternoon->id, 'user_id' => $employee->id, 'status' => 'pending']);
+
+    $this->actingAs($employee)->post(route('trips.passengers.check-in', ['trip' => $morning->id, 'tripPassenger' => $morningRow->id]));
+    expect(AttendanceRecord::where('user_id', $employee->id)->whereDate('work_date', today())->value('status'))->toBe('checked_in');
+
+    $this->actingAs($employee)->post(route('trips.passengers.check-out', ['trip' => $morning->id, 'tripPassenger' => $morningRow->id]));
+    expect(AttendanceRecord::where('user_id', $employee->id)->whereDate('work_date', today())->value('status'))->toBe('checked_out');
+
+    $this->actingAs($employee)->post(route('trips.passengers.check-in', ['trip' => $afternoon->id, 'tripPassenger' => $afternoonRow->id]));
+    expect(AttendanceRecord::where('user_id', $employee->id)->whereDate('work_date', today())->value('status'))->toBe('checked_in');
+});
+
+it('a pick-up or drop-off does not count as attendance', function () {
+    $employee = oneCheckInUser(['view-own-trips', 'capture-own-trip-attendance']);
+    $pickup = oneCheckInTrip(['trip_type' => 'pick-up']);
+    $row = TripPassenger::create(['trip_id' => $pickup->id, 'user_id' => $employee->id, 'status' => 'pending']);
+
+    $this->actingAs($employee)->post(route('trips.passengers.check-in', ['trip' => $pickup->id, 'tripPassenger' => $row->id]))->assertRedirect();
+    expect($row->fresh()->status)->toBe('boarded');
+    expect(AttendanceRecord::where('user_id', $employee->id)->whereDate('work_date', today())->exists())->toBeFalse();
+
+    $this->actingAs($employee)->post(route('trips.passengers.check-out', ['trip' => $pickup->id, 'tripPassenger' => $row->id]))->assertRedirect();
+    expect($row->fresh()->status)->toBe('completed');
+});
+
+it('getting off a pick-up does not close a day opened by a training trip', function () {
+    $employee = oneCheckInUser(['view-own-trips', 'capture-own-trip-attendance']);
+    $pickup = oneCheckInTrip(['trip_type' => 'pick-up']);
+    $training = oneCheckInTrip(['trip_type' => 'training']);
+    $pickupRow = TripPassenger::create(['trip_id' => $pickup->id, 'user_id' => $employee->id, 'status' => 'boarded']);
+    $trainingRow = TripPassenger::create(['trip_id' => $training->id, 'user_id' => $employee->id, 'status' => 'pending']);
+
+    $this->actingAs($employee)->post(route('trips.passengers.check-in', ['trip' => $training->id, 'tripPassenger' => $trainingRow->id]))->assertRedirect();
+    $this->actingAs($employee)->post(route('trips.passengers.check-out', ['trip' => $pickup->id, 'tripPassenger' => $pickupRow->id]))->assertRedirect();
+
+    expect(AttendanceRecord::where('user_id', $employee->id)->whereDate('work_date', today())->value('status'))->toBe('checked_in');
+});
+
+it('keeps the day open while the employee is still on another trip', function () {
+    $employee = oneCheckInUser(['view-own-trips', 'capture-own-trip-attendance']);
+    $first = oneCheckInTrip();
+    $second = oneCheckInTrip();
+    $firstRow = TripPassenger::create(['trip_id' => $first->id, 'user_id' => $employee->id, 'status' => 'boarded']);
+    TripPassenger::create(['trip_id' => $second->id, 'user_id' => $employee->id, 'status' => 'boarded']);
+    AttendanceRecord::create(['user_id' => $employee->id, 'work_date' => today()->toDateString(), 'status' => 'checked_in']);
+
+    $this->actingAs($employee)->post(route('trips.passengers.check-out', ['trip' => $first->id, 'tripPassenger' => $firstRow->id]));
+
+    expect(AttendanceRecord::where('user_id', $employee->id)->whereDate('work_date', today())->value('status'))->toBe('checked_in');
 });
 
 it('completing a trip drops the passengers still boarded on it', function () {
@@ -105,21 +151,20 @@ it('completing a trip drops the passengers still boarded on it', function () {
     expect($row->fresh()->status)->toBe('completed');
 });
 
-it('shows no trip action before the day is checked in', function () {
+it('offers check-in on a started trip even before any attendance exists that day', function () {
     $employee = oneCheckInUser(['view-own-trips', 'capture-own-attendance']);
     $trip = oneCheckInTrip();
     TripPassenger::create(['trip_id' => $trip->id, 'user_id' => $employee->id, 'status' => 'pending']);
 
     $this->actingAs($employee)->get('/dashboard')->assertInertia(fn (AssertableInertia $page) => $page
         ->where('attendanceStatus.trips.0.trip_id', $trip->id)
-        ->where('attendanceStatus.trips.0.action', null));
+        ->where('attendanceStatus.trips.0.action', 'check_in'));
 });
 
-it('shows no trip action after the day is checked out', function () {
+it('offers no check-in on a trip that has not started', function () {
     $employee = oneCheckInUser(['view-own-trips', 'capture-own-attendance']);
-    oneCheckInDay($employee, 'checked_out');
-    $trip = oneCheckInTrip();
-    TripPassenger::create(['trip_id' => $trip->id, 'user_id' => $employee->id, 'status' => 'boarded']);
+    $trip = oneCheckInTrip(['status' => 'approved']);
+    TripPassenger::create(['trip_id' => $trip->id, 'user_id' => $employee->id, 'status' => 'pending']);
 
     $this->actingAs($employee)->get('/dashboard')->assertInertia(fn (AssertableInertia $page) => $page
         ->where('attendanceStatus.trips.0.trip_id', $trip->id)
@@ -136,3 +181,24 @@ it('reports the trip type from trip_type, not the old schedule_type', function (
         ->where('attendanceStatus.trips.0.trip_type', 'Officials')
         ->where('attendanceStatus.trips.0.action', 'check_in'));
 });
+
+it('only training, inspection, complaints and incident inspection trips count as attendance', function (string $type, bool $counts) {
+    $employee = oneCheckInUser(['view-own-trips', 'capture-own-trip-attendance']);
+    $trip = oneCheckInTrip(['trip_type' => $type]);
+    $row = TripPassenger::create(['trip_id' => $trip->id, 'user_id' => $employee->id, 'status' => 'pending']);
+
+    $this->actingAs($employee)->post(route('trips.passengers.check-in', ['trip' => $trip->id, 'tripPassenger' => $row->id]))->assertRedirect();
+
+    expect($row->fresh()->status)->toBe('boarded');
+    expect(AttendanceRecord::where('user_id', $employee->id)->whereDate('work_date', today())->exists())->toBe($counts);
+})->with([
+    'training' => ['training', true],
+    'inspection' => ['inspection', true],
+    'complaints' => ['complaints', true],
+    'incident inspection' => ['Incident Inspection', true],
+    'pick-up' => ['pick-up', false],
+    'drop-off' => ['drop-off', false],
+    'officials' => ['officials', false],
+    'CVV' => ['CVV', false],
+    'assigned' => ['Assigned', false],
+]);

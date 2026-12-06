@@ -79,13 +79,13 @@ function TripListItem({ trip }: { trip: DriverTripSummary }) {
     );
 }
 
-export function DriverDashboard({ attendanceStatus, factories, myTrips, myComplaints, license, driverStatus }: DriverDashboardProps) {
+export function DriverDashboard({ attendanceStatus, myTrips, myComplaints, license, driverStatus }: DriverDashboardProps) {
     const { auth } = usePage<SharedData>().props;
     const permissions = auth.permissions ?? [];
 
     return (
         <div className="space-y-6 p-6">
-            {attendanceStatus && <AttendanceStatusCard status={attendanceStatus} factories={factories} />}
+            {attendanceStatus && <AttendanceStatusCard status={attendanceStatus} />}
 
             {license.status !== 'valid' && (
                 <Card className="border-orange-300 dark:border-orange-500/40">
