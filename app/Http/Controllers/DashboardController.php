@@ -8,7 +8,6 @@ use App\Models\Factory;
 use App\Models\Stop;
 use App\Models\Trip;
 use App\Models\TripFeedback;
-use App\Models\TripPassenger;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Models\VehicleDriverAssignment;
@@ -151,23 +150,6 @@ class DashboardController extends Controller
             ->whereDate('work_date', today()->toDateString())
             ->first();
 
-        $pendingTrip = TripPassenger::with(['trip:id,trip_number', 'pickupStop:id,name', 'dropoffStop:id,name'])
-            ->where('user_id', $user->id)
-            ->whereIn('status', ['pending', 'no_show', 'boarded'])
-            ->whereHas('trip', fn ($q) => $q->where('status', TripStatus::InProgress->value))
-            ->orderByRaw("CASE WHEN status IN ('pending','no_show') THEN 0 ELSE 1 END")
-            ->first();
-
-        $trip = null;
-        if ($pendingTrip) {
-            $isPickup = in_array($pendingTrip->status, ['pending', 'no_show'], true);
-            $trip = [
-                'trip_number' => $pendingTrip->trip?->trip_number,
-                'stage' => $isPickup ? 'pickup' : 'dropoff',
-                'stop_name' => $isPickup ? $pendingTrip->pickupStop?->name : $pendingTrip->dropoffStop?->name,
-            ];
-        }
-
         return [
             'attendance_mode' => $user->attendanceMode(),
             'status' => $record?->status ?? 'not_checked_in',
@@ -176,8 +158,103 @@ class DashboardController extends Controller
             'break_minutes' => $record?->break_minutes ?? 0,
             'net_minutes' => $record?->net_minutes,
             'overtime_minutes' => $record?->overtime_minutes ?? 0,
-            'trip' => $trip,
+            'trips' => $this->buildTodayTripRows($user, in_array($record?->status, ['checked_in', 'on_break'], true)),
         ];
+    }
+
+    /**
+     * Today's trips for the attendance banner, in start-time order: one row per
+     * trip the user rides (passenger row) or drives (driver row, via their
+     * vehicle). Each row carries the one action that applies right now:
+     * check_in / check_out for a passenger, start for the driver, or none.
+     *
+     * Finished trips are hidden once a later trip is listed, so only the last
+     * row can stay as "done today".
+     *
+     * @return list<array<string, mixed>>
+     */
+    protected function buildTodayTripRows(User $user, bool $dayOpen): array
+    {
+        $trips = Trip::query()
+            ->whereDate('scheduled_date', today()->toDateString())
+            ->whereIn('status', [
+                TripStatus::Approved->value,
+                TripStatus::Assigned->value,
+                TripStatus::InProgress->value,
+                TripStatus::Completed->value,
+            ])
+            ->where(fn ($q) => $q->whereHas('passengers', fn ($pq) => $pq->where('user_id', $user->id))
+                ->orWhereHas('vehicle', fn ($vq) => $vq->where('driver_id', $user->id)))
+            ->with([
+                'passengers' => fn ($q) => $q->where('user_id', $user->id)
+                    ->with(['pickupStop:id,name', 'dropoffStop:id,name']),
+                'vehicle:id,driver_id',
+            ])
+            ->orderBy('scheduled_start_time')
+            ->get(['id', 'trip_number', 'scheduled_start_time', 'trip_type', 'status', 'vehicle_id']);
+
+        $canStart = $user->can('check-in-trips');
+
+        $rows = $trips->map(function (Trip $trip) use ($user, $canStart, $dayOpen) {
+            $status = $trip->status;
+            $isDriver = $trip->vehicle?->driver_id === $user->id;
+            $passenger = $trip->passengers->first();
+
+            $row = [
+                'trip_id' => $trip->id,
+                'trip_number' => $trip->trip_number,
+                'trip_type' => $trip->trip_type,
+                'start_time' => substr((string) $trip->scheduled_start_time, 0, 5),
+                'trip_status' => $status,
+                'role' => ($isDriver || ! $passenger) ? 'driver' : 'passenger',
+                'passenger_id' => null,
+                'stage' => null,
+                'stop_name' => null,
+                'action' => null,
+                'done' => $status === TripStatus::Completed->value,
+            ];
+
+            // Driver row wins if the user drives this trip, even if they're also listed as a passenger
+            if ($row['role'] === 'driver') {
+                $row['action'] = $dayOpen && $canStart && in_array($status, TripStatus::upcoming(), true) ? 'start' : null;
+
+                return $row;
+            }
+
+            $isPickup = in_array($passenger->status, ['pending', 'no_show'], true);
+            $row['passenger_id'] = $passenger->id;
+            $row['stage'] = $isPickup ? 'pickup' : 'dropoff';
+            $row['stop_name'] = $isPickup ? $passenger->pickupStop?->name : $passenger->dropoffStop?->name;
+            $row['done'] = $row['done'] || $passenger->status === 'completed';
+
+            // Boarding is covered by the day check-in, so a trip action only makes sense while the day is open
+            if ($dayOpen && $status === TripStatus::InProgress->value) {
+                $row['action'] = $isPickup ? 'check_in' : ($passenger->status === 'boarded' ? 'check_out' : null);
+            }
+
+            return $row;
+        })->values();
+
+        $visible = $rows
+            ->filter(fn (array $row, int $index) => ! $row['done'] || $index === $rows->count() - 1)
+            ->values();
+
+        // The current trip: the first open trip with an action now, else the first open trip
+        $current = $visible->search(fn (array $row) => ! $row['done'] && $row['action'] !== null);
+        if ($current === false) {
+            $current = $visible->search(fn (array $row) => ! $row['done']);
+        }
+
+        return $visible
+            ->map(fn (array $row, int $index) => array_merge($row, [
+                'state' => match (true) {
+                    $row['done'] => 'done',
+                    $index === $current => 'current',
+                    default => 'upcoming',
+                },
+            ]))
+            ->values()
+            ->all();
     }
 
     /**
@@ -188,11 +265,25 @@ class DashboardController extends Controller
     {
         $base = Trip::visibleTo($user);
 
-        $upcoming = (clone $base)
-            ->whereIn('status', TripStatus::open())
+        // Trips running now always show first. The next open trips are taken
+        // from today on, so older trips still marked open cannot push them out.
+        $columns = ['id', 'trip_number', 'scheduled_date', 'schedule_type', 'status'];
+
+        $inProgress = (clone $base)
+            ->where('status', TripStatus::InProgress->value)
             ->orderBy('scheduled_date')
+            ->orderBy('scheduled_start_time')
+            ->get($columns);
+
+        $nextOpen = (clone $base)
+            ->whereIn('status', [TripStatus::Pending->value, TripStatus::Approved->value, TripStatus::Assigned->value])
+            ->whereDate('scheduled_date', '>=', today())
+            ->orderBy('scheduled_date')
+            ->orderBy('scheduled_start_time')
             ->take(5)
-            ->get(['id', 'trip_number', 'scheduled_date', 'schedule_type', 'status']);
+            ->get($columns);
+
+        $upcoming = $inProgress->concat($nextOpen)->values();
 
         // One grouped query instead of three separate counts — same pattern
         // TripFeedbackController::index() uses for its status breakdown.

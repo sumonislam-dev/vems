@@ -458,40 +458,44 @@ class AttendanceController extends Controller implements HasMiddleware
             ? ['pending', 'no_show', 'boarded']
             : ['boarded', 'completed'];
 
-        $tripPassenger = TripPassenger::where('user_id', $user->id)
+        // One day check-in/out covers every trip running right now, not just one
+        $tripPassengers = TripPassenger::where('user_id', $user->id)
             ->whereIn('status', $statuses)
             ->whereHas('trip', fn ($q) => $q->where('status', TripStatus::InProgress->value))
-            ->latest('id')
-            ->first();
-
-        if (! $tripPassenger) {
-            return null;
-        }
+            ->orderBy('id')
+            ->get();
 
         $pendingStatuses = $direction === 'check_in' ? ['pending', 'no_show'] : ['boarded'];
+        $firstEvent = null;
 
-        if (in_array($tripPassenger->status, $pendingStatuses, true)) {
-            $eventAttributes = [
-                'latitude' => $gpsAttributes['latitude'] ?? null,
-                'longitude' => $gpsAttributes['longitude'] ?? null,
-                'gps_accuracy_meters' => $gpsAttributes['gps_accuracy_meters'] ?? null,
-                'device_id' => $gpsAttributes['device_id'] ?? null,
-                'source' => 'attendance_self_service',
-                'actor_user_id' => $user->id,
-            ];
+        foreach ($tripPassengers as $tripPassenger) {
+            if (in_array($tripPassenger->status, $pendingStatuses, true)) {
+                $eventAttributes = [
+                    'latitude' => $gpsAttributes['latitude'] ?? null,
+                    'longitude' => $gpsAttributes['longitude'] ?? null,
+                    'gps_accuracy_meters' => $gpsAttributes['gps_accuracy_meters'] ?? null,
+                    'device_id' => $gpsAttributes['device_id'] ?? null,
+                    'source' => 'attendance_self_service',
+                    'actor_user_id' => $user->id,
+                ];
 
-            return $direction === 'check_in'
-                ? $tripPassenger->markAsBoarded($eventAttributes)
-                : $tripPassenger->markAsDropped($eventAttributes);
+                $event = $direction === 'check_in'
+                    ? $tripPassenger->markAsBoarded($eventAttributes)
+                    : $tripPassenger->markAsDropped($eventAttributes);
+            } else {
+                // Already recorded by someone else (e.g. a driver) — link-only, no duplicate write.
+                $event = $tripPassenger->passengerEvents()
+                    ->where('is_valid', true)
+                    ->where('event_type', $direction)
+                    ->latest('event_time')
+                    ->latest('id')
+                    ->first();
+            }
+
+            $firstEvent ??= $event;
         }
 
-        // Already recorded by someone else (e.g. a driver) — link-only, no duplicate write.
-        return $tripPassenger->passengerEvents()
-            ->where('is_valid', true)
-            ->where('event_type', $direction)
-            ->latest('event_time')
-            ->latest('id')
-            ->first();
+        return $firstEvent;
     }
 
     protected function presentRecord(AttendanceRecord $record): array
