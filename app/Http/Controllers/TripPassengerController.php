@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\TripStatus;
+use App\Models\AttendanceRecord;
 use App\Models\Trip;
 use App\Models\TripPassenger;
 use App\Models\TripPassengerEvent;
@@ -16,7 +17,9 @@ class TripPassengerController extends Controller implements HasMiddleware
     public static function middleware(): array
     {
         return [
-            new Middleware('permission:capture-passenger-attendance', only: ['checkIn', 'checkOut', 'markNoShow']),
+            // Passengers may check themselves in/out (authorizeCheckInOut()); no-show stays staff-only
+            new Middleware('permission:capture-passenger-attendance|capture-own-trip-attendance', only: ['checkIn', 'checkOut']),
+            new Middleware('permission:capture-passenger-attendance', only: ['markNoShow']),
             new Middleware('permission:correct-passenger-attendance', only: ['correctEvent']),
         ];
     }
@@ -26,7 +29,7 @@ class TripPassengerController extends Controller implements HasMiddleware
      */
     public function checkIn(Request $request, Trip $trip, TripPassenger $tripPassenger)
     {
-        $this->authorizeAttendanceAction($request->user(), $trip);
+        $this->authorizeCheckInOut($request->user(), $trip, $tripPassenger);
         $this->ensurePassengerBelongsToTrip($trip, $tripPassenger);
         $this->ensureTripAcceptsAttendance($trip);
 
@@ -55,7 +58,7 @@ class TripPassengerController extends Controller implements HasMiddleware
      */
     public function checkOut(Request $request, Trip $trip, TripPassenger $tripPassenger)
     {
-        $this->authorizeAttendanceAction($request->user(), $trip);
+        $this->authorizeCheckInOut($request->user(), $trip, $tripPassenger);
         $this->ensurePassengerBelongsToTrip($trip, $tripPassenger);
         $this->ensureTripAcceptsAttendance($trip);
 
@@ -175,6 +178,31 @@ class TripPassengerController extends Controller implements HasMiddleware
         $isAssignedDriver = $trip->vehicle && $trip->vehicle->driver_id === $user->id;
 
         abort_unless($user->can('edit-trips') || $isAssignedDriver, 403);
+    }
+
+    /**
+     * Check-in/out by staff (authorizeAttendanceAction()), or a passenger
+     * checking in/out their own row. Self-service only while the trip is in
+     * progress, so it can't be used to mark a trip that hasn't started.
+     */
+    protected function authorizeCheckInOut(User $user, Trip $trip, TripPassenger $tripPassenger): void
+    {
+        $isSelf = (int) $tripPassenger->user_id === (int) $user->id;
+        $canManageTrip = $user->can('edit-trips') || ($trip->vehicle && $trip->vehicle->driver_id === $user->id);
+
+        if ($isSelf && ! $canManageTrip && $user->can('capture-own-trip-attendance')) {
+            abort_unless($trip->status === TripStatus::InProgress->value, 403);
+
+            // Trip boarding rides on the day check-in, so the day must be open first
+            abort_unless(AttendanceRecord::where('user_id', $user->id)
+                ->whereDate('work_date', today()->toDateString())
+                ->whereIn('status', ['checked_in', 'on_break'])
+                ->exists(), 403);
+
+            return;
+        }
+
+        $this->authorizeAttendanceAction($user, $trip);
     }
 
     /**

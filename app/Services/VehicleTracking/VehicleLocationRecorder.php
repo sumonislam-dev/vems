@@ -2,6 +2,7 @@
 
 namespace App\Services\VehicleTracking;
 
+use App\Enums\TripStatus;
 use App\Models\Vehicle;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -49,6 +50,7 @@ class VehicleLocationRecorder
 
             $inserted = DB::table('vehicle_locations')->insertOrIgnore([
                 'vehicle_id' => $vehicle->id,
+                'trip_id' => $this->tripAt($vehicle, $point['recorded_at']),
                 'recorded_at' => $point['recorded_at'],
                 'received_at' => $now,
                 'latitude' => $point['latitude'],
@@ -75,6 +77,22 @@ class VehicleLocationRecorder
         }
 
         return $result;
+    }
+
+    /**
+     * The trip the vehicle was running at $at: started (driver's Start, which
+     * sets actual_start_time) and not yet completed at that moment. Null when
+     * the vehicle wasn't on a trip, so its position is still stored.
+     */
+    private function tripAt(Vehicle $vehicle, Carbon $at): ?int
+    {
+        return DB::table('trips')
+            ->where('vehicle_id', $vehicle->id)
+            ->whereIn('status', [TripStatus::InProgress->value, TripStatus::Completed->value])
+            ->where('actual_start_time', '<=', $at)
+            ->where(fn ($q) => $q->whereNull('actual_end_time')->orWhere('actual_end_time', '>=', $at))
+            ->orderByDesc('actual_start_time')
+            ->value('id');
     }
 
     /**

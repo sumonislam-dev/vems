@@ -46,7 +46,8 @@ function toStatusSummary(record: AttendanceRecord | null, mode: 'biometric' | 's
         break_minutes: record?.break_minutes ?? 0,
         net_minutes: record?.net_minutes ?? null,
         overtime_minutes: record?.overtime_minutes ?? 0,
-        trip: record?.trip ? { trip_number: record.trip.trip_number, stage: 'pickup', stop_name: null } : null,
+        // Trip rows are shown on the dashboard banner; this page only has the office record
+        trips: [],
     };
 }
 

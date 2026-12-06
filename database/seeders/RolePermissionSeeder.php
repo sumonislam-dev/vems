@@ -69,6 +69,8 @@ class RolePermissionSeeder extends Seeder
 
             'Passenger Attendance' => [
                 'capture-passenger-attendance',
+                // A passenger checking themselves in/out of a trip that is in progress
+                'capture-own-trip-attendance',
                 'correct-passenger-attendance',
             ],
 
@@ -248,6 +250,7 @@ class RolePermissionSeeder extends Seeder
             // 6. Employee - Regular staff who request vehicles/trips and can raise feedback
             'employee' => [
                 'view-own-trips', 'create-trips', 'track-trip-vehicle',
+                'capture-own-trip-attendance',
                 'create-complaints', 'view-own-complaints',
                 'view-notifications',
                 'capture-own-attendance',

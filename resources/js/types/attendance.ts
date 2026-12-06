@@ -2,10 +2,20 @@ export type AttendanceStatus = 'not_checked_in' | 'checked_in' | 'on_break' | 'c
 
 export type AttendanceSource = 'biometric_device' | 'self_service' | 'manual';
 
-export interface AttendanceTripContext {
-    trip_number: string | null;
-    stage: 'pickup' | 'dropoff';
+/** One of today's trips in the attendance banner (see DashboardController::buildTodayTripRows()) */
+export interface AttendanceTripRow {
+    trip_id: number;
+    trip_number: string;
+    trip_type: string | null;
+    start_time: string;
+    trip_status: string;
+    role: 'passenger' | 'driver';
+    passenger_id: number | null;
+    stage: 'pickup' | 'dropoff' | null;
     stop_name: string | null;
+    action: 'check_in' | 'check_out' | 'start' | null;
+    done: boolean;
+    state: 'current' | 'upcoming' | 'done';
 }
 
 export interface AttendanceStatusSummary {
@@ -16,7 +26,7 @@ export interface AttendanceStatusSummary {
     break_minutes: number;
     net_minutes: number | null;
     overtime_minutes: number;
-    trip: AttendanceTripContext | null;
+    trips: AttendanceTripRow[];
 }
 
 export interface AttendanceEvent {

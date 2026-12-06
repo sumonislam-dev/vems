@@ -1,3 +1,4 @@
+import { TripLastPositionButton } from '@/components/trip-last-position-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -5,14 +6,41 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import type { AttendanceStatusSummary, Factory } from '@/types/attendance';
-import { router } from '@inertiajs/react';
-import { CalendarClock, Clock, Coffee, LogIn, LogOut } from 'lucide-react';
+import type { AttendanceStatusSummary, AttendanceTripRow, Factory } from '@/types/attendance';
+import { Link, router } from '@inertiajs/react';
+import { CalendarClock, Car, Clock, Coffee, LogIn, LogOut } from 'lucide-react';
 import { useState } from 'react';
 
 interface AttendanceStatusCardProps {
     status: AttendanceStatusSummary;
     factories: Factory[];
+}
+
+/** Trip types that have a pickup and drop-off stop (trips.trip_type, as in Trip::getTripTypeLabel()) */
+const STOP_TRIP_TYPES = ['Pick-up', 'Drop-off'];
+
+function tripTypeLabel(row: AttendanceTripRow): string {
+    return row.trip_type || 'General';
+}
+
+function hasStops(row: AttendanceTripRow): boolean {
+    return STOP_TRIP_TYPES.includes(row.trip_type ?? '');
+}
+
+function tripDetail(row: AttendanceTripRow): string {
+    const role = row.role === 'driver' ? 'Driving' : null;
+    const stop =
+        row.role === 'passenger' && hasStops(row) && row.stop_name ? `${row.stage === 'pickup' ? 'Pickup' : 'Drop-off'} — ${row.stop_name}` : null;
+
+    return [tripTypeLabel(row), role ?? stop].filter(Boolean).join(' · ');
+}
+
+/** Stop trips say Check In / Check Out; the rest (inspection, training, ...) say Board / Get off */
+function actionLabel(row: AttendanceTripRow): string {
+    if (row.action === 'start') return 'Start trip';
+    if (hasStops(row)) return row.action === 'check_in' ? 'Check In' : 'Check Out';
+
+    return row.action === 'check_in' ? 'Board' : 'Get off';
 }
 
 function getCurrentPosition(): Promise<{ latitude?: number; longitude?: number; gps_accuracy_meters?: number }> {
@@ -80,11 +108,16 @@ export function AttendanceStatusCard({ status, factories }: AttendanceStatusCard
         setLocationName('');
     };
 
-    const tripLabel = status.trip
-        ? `Trip ${status.trip.trip_number ?? ''} ${status.trip.stage === 'pickup' ? 'pickup' : 'drop-off'}${
-              status.trip.stop_name ? ` — ${status.trip.stop_name}` : ''
-          }`
-        : null;
+    /** The one action a trip row offers right now; the trip's own page handles the rest */
+    const runTripAction = (row: AttendanceTripRow) => {
+        if (row.action === 'start') {
+            post(route('trips.start', row.trip_id));
+        } else if (row.action === 'check_in' && row.passenger_id) {
+            post(route('trips.passengers.check-in', { trip: row.trip_id, tripPassenger: row.passenger_id }));
+        } else if (row.action === 'check_out' && row.passenger_id) {
+            post(route('trips.passengers.check-out', { trip: row.trip_id, tripPassenger: row.passenger_id }));
+        }
+    };
 
     return (
         <Card>
@@ -107,11 +140,6 @@ export function AttendanceStatusCard({ status, factories }: AttendanceStatusCard
                             {status.status === 'checked_out' && `Checked out at ${formatTime(status.check_out_at)}`}
                         </p>
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                            {tripLabel && (
-                                <Badge variant="outline" className="text-xs">
-                                    {tripLabel}
-                                </Badge>
-                            )}
                             {status.status === 'checked_out' && (
                                 <span>
                                     Worked {formatDuration(status.net_minutes)}
@@ -152,6 +180,46 @@ export function AttendanceStatusCard({ status, factories }: AttendanceStatusCard
                     )}
                 </div>
             </CardContent>
+
+            {status.trips.length > 0 && (
+                <CardContent className="border-t pt-4">
+                    <p className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">Today's trips</p>
+                    <div className="space-y-2">
+                        {status.trips.map((row) => (
+                            <div
+                                key={row.trip_id}
+                                className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 ${
+                                    row.state === 'current' ? 'border-primary bg-primary/5' : ''
+                                } ${row.state === 'done' ? 'opacity-60' : ''}`}
+                            >
+                                <div className="min-w-0">
+                                    <Link
+                                        href={route('trips.show', row.trip_id)}
+                                        className="text-sm font-medium text-foreground underline-offset-4 hover:underline"
+                                    >
+                                        {row.start_time} · {row.trip_number}
+                                    </Link>
+                                    <p className="text-xs text-muted-foreground">{tripDetail(row)}</p>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <Badge variant={row.state === 'current' ? 'default' : 'outline'} className="text-xs">
+                                        {row.state === 'current' ? 'Now' : row.state === 'done' ? 'Done' : 'Upcoming'}
+                                    </Badge>
+                                    {row.state !== 'done' && <TripLastPositionButton tripId={row.trip_id} />}
+                                    {row.action && (
+                                        <Button size="sm" disabled={submitting} onClick={() => runTripAction(row)}>
+                                            {row.action === 'check_in' && <LogIn className="mr-2 h-4 w-4" />}
+                                            {row.action === 'check_out' && <LogOut className="mr-2 h-4 w-4" />}
+                                            {row.action === 'start' && <Car className="mr-2 h-4 w-4" />}
+                                            {actionLabel(row)}
+                                        </Button>
+                                    )}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </CardContent>
+            )}
 
             <Dialog open={checkoutOpen} onOpenChange={setCheckoutOpen}>
                 <DialogContent>
