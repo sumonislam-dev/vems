@@ -43,12 +43,11 @@ function tripDetail(row: AttendanceTripRow): string {
     return [tripTypeLabel(row), role ?? stop].filter(Boolean).join(' · ');
 }
 
-/** Stop trips say Check In / Check Out; the rest (inspection, training, ...) say Board / Get off */
+/** Every trip row uses Check In / Check Out; a driver's row starts the trip */
 function actionLabel(row: AttendanceTripRow): string {
     if (row.action === 'start') return 'Start trip';
-    if (hasStops(row)) return row.action === 'check_in' ? 'Check In' : 'Check Out';
 
-    return row.action === 'check_in' ? 'Board' : 'Get off';
+    return row.action === 'check_in' ? 'Check In' : 'Check Out';
 }
 
 function getCurrentPosition(): Promise<{ latitude?: number; longitude?: number; gps_accuracy_meters?: number }> {
@@ -84,9 +83,8 @@ function formatDuration(minutes: number | null): string {
 }
 
 /**
- * Today's attendance follows the trips: the day opens when you board a trip
- * that has started, and closes when you get off the last one. This card shows
- * that day and each trip's one action.
+ * The single attendance banner. Top: the day's status and its controls.
+ * Below: today's trips, each with its one action (Check In / Check Out / Start trip).
  */
 export function AttendanceStatusCard({ status }: AttendanceStatusCardProps) {
     const [submitting, setSubmitting] = useState(false);
@@ -117,96 +115,99 @@ export function AttendanceStatusCard({ status }: AttendanceStatusCardProps) {
 
     return (
         <Card>
-            <CardContent className="flex flex-wrap items-center justify-between gap-4 py-4">
-                <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800">
-                        {status.status === 'checked_in' ? (
-                            <Clock className="h-5 w-5 text-green-700 dark:text-green-300" />
-                        ) : (
-                            <CalendarClock className="h-5 w-5 text-slate-600 dark:text-slate-300" />
-                        )}
-                    </div>
-                    <div>
-                        <p className="font-semibold text-foreground">
-                            {status.status === 'not_checked_in' && 'Not on a trip yet'}
-                            {(status.status === 'checked_in' || status.status === 'on_break') && `On a trip since ${formatTime(status.check_in_at)}`}
-                            {status.status === 'checked_out' && `Day closed at ${formatTime(status.check_out_at)}`}
-                        </p>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                            {status.status === 'not_checked_in' && (
-                                <span>Attendance counts on training, inspection, complaints and incident inspection trips.</span>
-                            )}
-                            {status.status === 'checked_out' && (
-                                <span>
-                                    Worked {formatDuration(status.net_minutes)}
-                                    {status.overtime_minutes > 0 && ` · Overtime ${status.overtime_minutes}m`}
-                                </span>
+            <CardContent className="space-y-4 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800">
+                            {status.status === 'checked_in' ? (
+                                <Clock className="h-5 w-5 text-green-700 dark:text-green-300" />
+                            ) : (
+                                <CalendarClock className="h-5 w-5 text-slate-600 dark:text-slate-300" />
                             )}
                         </div>
-                    </div>
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                    {status.status === 'checked_in' && (
-                        <>
-                            <Button variant="outline" size="sm" disabled={submitting} onClick={() => post('/attendance/break-start')}>
-                                <Coffee className="mr-2 h-4 w-4" />
-                                Start Break
-                            </Button>
-                            <Button size="sm" disabled={submitting} onClick={() => post('/attendance/check-out')}>
-                                <LogOut className="mr-2 h-4 w-4" />
-                                Check Out
-                            </Button>
-                        </>
-                    )}
-                    {status.status === 'on_break' && (
-                        <Button size="sm" disabled={submitting} onClick={() => post('/attendance/break-end')}>
-                            <Coffee className="mr-2 h-4 w-4" />
-                            End Break
-                        </Button>
-                    )}
-                </div>
-            </CardContent>
-
-            {status.trips.length > 0 && (
-                <CardContent className="border-t pt-4">
-                    <p className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">Today's trips</p>
-                    <div className="space-y-2">
-                        {status.trips.map((row) => (
-                            <div
-                                key={row.trip_id}
-                                className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 ${
-                                    row.state === 'current' ? 'border-primary bg-primary/5' : ''
-                                } ${row.state === 'done' ? 'opacity-60' : ''}`}
-                            >
-                                <div className="min-w-0">
-                                    <Link
-                                        href={route('trips.show', row.trip_id)}
-                                        className="text-sm font-medium text-foreground underline-offset-4 hover:underline"
-                                    >
-                                        {row.start_time} · {row.trip_number}
-                                    </Link>
-                                    <p className="text-xs text-muted-foreground">{tripDetail(row)}</p>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <Badge variant={row.state === 'current' ? 'default' : 'outline'} className="text-xs">
-                                        {row.state === 'current' ? 'Now' : row.state === 'done' ? 'Done' : 'Upcoming'}
-                                    </Badge>
-                                    {row.state !== 'done' && <TripLastPositionButton tripId={row.trip_id} />}
-                                    {row.action && (
-                                        <Button size="sm" disabled={submitting} onClick={() => runTripAction(row)}>
-                                            {row.action === 'check_in' && <LogIn className="mr-2 h-4 w-4" />}
-                                            {row.action === 'check_out' && <LogOut className="mr-2 h-4 w-4" />}
-                                            {row.action === 'start' && <Car className="mr-2 h-4 w-4" />}
-                                            {actionLabel(row)}
-                                        </Button>
-                                    )}
-                                </div>
+                        <div>
+                            <p className="font-semibold text-foreground">
+                                {status.status === 'not_checked_in' && 'Not on a trip yet'}
+                                {(status.status === 'checked_in' || status.status === 'on_break') &&
+                                    `On a trip since ${formatTime(status.check_in_at)}`}
+                                {status.status === 'checked_out' && `Day closed at ${formatTime(status.check_out_at)}`}
+                            </p>
+                            <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                                {status.status === 'not_checked_in' && (
+                                    <span>Attendance counts on training, inspection, complaints and incident inspection trips.</span>
+                                )}
+                                {status.status === 'checked_out' && (
+                                    <span>
+                                        Worked {formatDuration(status.net_minutes)}
+                                        {status.overtime_minutes > 0 && ` · Overtime ${status.overtime_minutes}m`}
+                                    </span>
+                                )}
                             </div>
-                        ))}
+                        </div>
                     </div>
-                </CardContent>
-            )}
+
+                    <div className="flex flex-wrap gap-2">
+                        {status.status === 'checked_in' && (
+                            <>
+                                <Button variant="outline" size="sm" disabled={submitting} onClick={() => post('/attendance/break-start')}>
+                                    <Coffee className="mr-2 h-4 w-4" />
+                                    Start Break
+                                </Button>
+                                <Button size="sm" disabled={submitting} onClick={() => post('/attendance/check-out')}>
+                                    <LogOut className="mr-2 h-4 w-4" />
+                                    End day
+                                </Button>
+                            </>
+                        )}
+                        {status.status === 'on_break' && (
+                            <Button size="sm" disabled={submitting} onClick={() => post('/attendance/break-end')}>
+                                <Coffee className="mr-2 h-4 w-4" />
+                                End Break
+                            </Button>
+                        )}
+                    </div>
+                </div>
+
+                {status.trips.length > 0 && (
+                    <div>
+                        <p className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">Today's trips</p>
+                        <div className="space-y-2">
+                            {status.trips.map((row) => (
+                                <div
+                                    key={row.trip_id}
+                                    className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 ${
+                                        row.state === 'current' ? 'border-primary bg-primary/5' : ''
+                                    } ${row.state === 'done' ? 'opacity-60' : ''}`}
+                                >
+                                    <div className="min-w-0">
+                                        <Link
+                                            href={route('trips.show', row.trip_id)}
+                                            className="text-sm font-medium text-foreground underline-offset-4 hover:underline"
+                                        >
+                                            {row.start_time} · {row.trip_number}
+                                        </Link>
+                                        <p className="text-xs text-muted-foreground">{tripDetail(row)}</p>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <Badge variant={row.state === 'current' ? 'default' : 'outline'} className="text-xs">
+                                            {row.state === 'current' ? 'Now' : row.state === 'done' ? 'Done' : 'Upcoming'}
+                                        </Badge>
+                                        {row.state !== 'done' && <TripLastPositionButton tripId={row.trip_id} />}
+                                        {row.action && (
+                                            <Button size="sm" disabled={submitting} onClick={() => runTripAction(row)}>
+                                                {row.action === 'check_in' && <LogIn className="mr-2 h-4 w-4" />}
+                                                {row.action === 'check_out' && <LogOut className="mr-2 h-4 w-4" />}
+                                                {row.action === 'start' && <Car className="mr-2 h-4 w-4" />}
+                                                {actionLabel(row)}
+                                            </Button>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
+            </CardContent>
         </Card>
     );
 }

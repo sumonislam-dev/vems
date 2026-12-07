@@ -4,12 +4,13 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import AppSidebarLayout from '@/layouts/app/app-sidebar-layout';
 import { BreadcrumbItem } from '@/types';
-import type { AttendanceRecord, AttendanceStatusSummary, Factory } from '@/types/attendance';
+import type { AttendanceRecord, AttendanceStatusSummary, AttendanceTripRow, Factory } from '@/types/attendance';
 import { Head } from '@inertiajs/react';
 
 interface AttendancePageProps {
     attendanceMode: 'biometric' | 'self_service';
     today: AttendanceRecord | null;
+    trips: AttendanceTripRow[];
     history: AttendanceRecord[];
     factories: Factory[];
 }
@@ -37,7 +38,7 @@ function formatDuration(minutes: number | null) {
     return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
-function toStatusSummary(record: AttendanceRecord | null, mode: 'biometric' | 'self_service'): AttendanceStatusSummary {
+function toStatusSummary(record: AttendanceRecord | null, mode: 'biometric' | 'self_service', trips: AttendanceTripRow[]): AttendanceStatusSummary {
     return {
         attendance_mode: mode,
         status: record?.status ?? 'not_checked_in',
@@ -46,19 +47,18 @@ function toStatusSummary(record: AttendanceRecord | null, mode: 'biometric' | 's
         break_minutes: record?.break_minutes ?? 0,
         net_minutes: record?.net_minutes ?? null,
         overtime_minutes: record?.overtime_minutes ?? 0,
-        // Trip rows are shown on the dashboard banner; this page only has the office record
-        trips: [],
+        trips,
     };
 }
 
-export default function AttendanceIndex({ attendanceMode, today, history }: AttendancePageProps) {
+export default function AttendanceIndex({ attendanceMode, today, trips, history }: AttendancePageProps) {
     return (
         <AppSidebarLayout breadcrumbs={breadcrumbs}>
             <Head title="Attendance" />
             <div className="flex flex-col gap-6 p-6">
                 <PageHeader title="Attendance" description="Your daily check-in, breaks, and check-out history" />
 
-                <AttendanceStatusCard status={toStatusSummary(today, attendanceMode)} />
+                <AttendanceStatusCard status={toStatusSummary(today, attendanceMode, trips)} />
 
                 <Card>
                     <CardHeader>
