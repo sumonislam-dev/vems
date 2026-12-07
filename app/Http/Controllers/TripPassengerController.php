@@ -44,8 +44,8 @@ class TripPassengerController extends Controller implements HasMiddleware
         $validated = $request->validate([
             'event_time' => 'nullable|date',
             'stop_id' => 'nullable|exists:stops,id',
-            'latitude' => 'nullable|numeric|between:-90,90',
-            'longitude' => 'nullable|numeric|between:-180,180',
+            'latitude' => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
             'gps_accuracy_meters' => 'nullable|numeric|min:0',
             'area_name' => 'nullable|string|max:255',
             'device_id' => 'nullable|string|max:255',
@@ -73,8 +73,8 @@ class TripPassengerController extends Controller implements HasMiddleware
         $validated = $request->validate([
             'event_time' => 'nullable|date',
             'stop_id' => 'nullable|exists:stops,id',
-            'latitude' => 'nullable|numeric|between:-90,90',
-            'longitude' => 'nullable|numeric|between:-180,180',
+            'latitude' => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
             'gps_accuracy_meters' => 'nullable|numeric|min:0',
             'area_name' => 'nullable|string|max:255',
             'device_id' => 'nullable|string|max:255',

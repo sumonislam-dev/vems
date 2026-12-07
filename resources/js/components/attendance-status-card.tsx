@@ -2,6 +2,7 @@ import { TripLastPositionButton } from '@/components/trip-last-position-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { getOptionalPosition, getRequiredPosition, type GpsPosition, LOCATION_REQUIRED_MESSAGE } from '@/lib/current-position';
 import type { AttendanceStatusSummary, AttendanceTripRow } from '@/types/attendance';
 import { Link, router } from '@inertiajs/react';
 import { CalendarClock, Car, Clock, Coffee, LogIn, LogOut } from 'lucide-react';
@@ -50,26 +51,6 @@ function actionLabel(row: AttendanceTripRow): string {
     return row.action === 'check_in' ? 'Check In' : 'Check Out';
 }
 
-function getCurrentPosition(): Promise<{ latitude?: number; longitude?: number; gps_accuracy_meters?: number }> {
-    return new Promise((resolve) => {
-        if (!navigator.geolocation) {
-            resolve({});
-            return;
-        }
-
-        navigator.geolocation.getCurrentPosition(
-            (position) =>
-                resolve({
-                    latitude: position.coords.latitude,
-                    longitude: position.coords.longitude,
-                    gps_accuracy_meters: position.coords.accuracy,
-                }),
-            () => resolve({}),
-            { timeout: 5000 },
-        );
-    });
-}
-
 function formatTime(value: string | null): string {
     if (!value) return '';
     return new Date(value).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
@@ -88,15 +69,39 @@ function formatDuration(minutes: number | null): string {
  */
 export function AttendanceStatusCard({ status }: AttendanceStatusCardProps) {
     const [submitting, setSubmitting] = useState(false);
+    const [locationError, setLocationError] = useState<string | null>(null);
 
-    const post = async (url: string) => {
+    /**
+     * Check-in and check-out need the browser's location (saved as the Google
+     * coordinates for the record). Breaks and starting a trip don't.
+     */
+    const post = async (url: string, { needsLocation = true }: { needsLocation?: boolean } = {}) => {
         setSubmitting(true);
-        const gps = await getCurrentPosition();
+        setLocationError(null);
+
+        let gps: Partial<GpsPosition> = {};
+        if (needsLocation) {
+            try {
+                gps = await getRequiredPosition();
+            } catch (error) {
+                setLocationError(error instanceof Error ? error.message : LOCATION_REQUIRED_MESSAGE);
+                setSubmitting(false);
+                return;
+            }
+        } else {
+            gps = await getOptionalPosition();
+        }
+
         router.post(
             url,
             { ...gps, idempotency_key: crypto.randomUUID() },
             {
                 preserveScroll: true,
+                onError: (errors) => {
+                    if (errors.latitude || errors.longitude) {
+                        setLocationError(LOCATION_REQUIRED_MESSAGE);
+                    }
+                },
                 onFinish: () => setSubmitting(false),
             },
         );
@@ -105,7 +110,7 @@ export function AttendanceStatusCard({ status }: AttendanceStatusCardProps) {
     /** The one action a trip row offers right now; the trip's own page handles the rest */
     const runTripAction = (row: AttendanceTripRow) => {
         if (row.action === 'start') {
-            post(route('trips.start', row.trip_id));
+            post(route('trips.start', row.trip_id), { needsLocation: false });
         } else if (row.action === 'check_in' && row.passenger_id) {
             post(route('trips.passengers.check-in', { trip: row.trip_id, tripPassenger: row.passenger_id }));
         } else if (row.action === 'check_out' && row.passenger_id) {
@@ -167,6 +172,12 @@ export function AttendanceStatusCard({ status }: AttendanceStatusCardProps) {
                         )}
                     </div>
                 </div>
+
+                {locationError && (
+                    <p role="alert" className="text-sm font-medium text-destructive">
+                        {locationError}
+                    </p>
+                )}
 
                 {status.trips.length > 0 && (
                     <div>
