@@ -11,6 +11,7 @@ use App\Models\Factory;
 use App\Models\TripPassenger;
 use App\Models\User;
 use App\Services\LocationResolver;
+use App\Services\TodayTripRows;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -53,6 +54,7 @@ class AttendanceController extends Controller implements HasMiddleware
         return Inertia::render('attendance/index', [
             'attendanceMode' => $user->attendanceMode(),
             'today' => $record ? $this->presentRecord($record) : null,
+            'trips' => TodayTripRows::for($user),
             'history' => $history->map(fn (AttendanceRecord $r) => $this->presentRecord($r)),
             'factories' => Factory::select('id', 'name')->orderBy('name')->get(),
         ]);

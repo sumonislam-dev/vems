@@ -202,3 +202,13 @@ it('only training, inspection, complaints and incident inspection trips count as
     'CVV' => ['CVV', false],
     'assigned' => ['Assigned', false],
 ]);
+
+it('the attendance page shows the same trip rows as the dashboard banner', function () {
+    $employee = oneCheckInUser(['view-own-trips', 'capture-own-attendance']);
+    $trip = oneCheckInTrip();
+    TripPassenger::create(['trip_id' => $trip->id, 'user_id' => $employee->id, 'status' => 'pending']);
+
+    $this->actingAs($employee)->get('/attendance')->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('trips.0.trip_id', $trip->id)
+        ->where('trips.0.action', 'check_in'));
+});
