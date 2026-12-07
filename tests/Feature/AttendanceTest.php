@@ -123,8 +123,8 @@ it('replays an idempotency key without creating a second event', function () {
     $user = makeAttendanceUser();
 
     openAttendanceDayFromTrip($user);
-    $this->actingAs($user)->post('/attendance/break-start', ['idempotency_key' => 'break-key'])->assertRedirect();
-    $this->actingAs($user)->post('/attendance/break-start', ['idempotency_key' => 'break-key'])->assertRedirect();
+    $this->actingAs($user)->post('/attendance/break-start', ['latitude' => 23.8103, 'longitude' => 90.4125, 'idempotency_key' => 'break-key'])->assertRedirect();
+    $this->actingAs($user)->post('/attendance/break-start', ['latitude' => 23.8103, 'longitude' => 90.4125, 'idempotency_key' => 'break-key'])->assertRedirect();
 
     $record = AttendanceRecord::where('user_id', $user->id)->first();
     expect($record->events()->where('event_type', 'break_start')->count())->toBe(1);
@@ -133,7 +133,7 @@ it('replays an idempotency key without creating a second event', function () {
 it('rejects starting a break before checking in', function () {
     $user = makeAttendanceUser();
 
-    $response = $this->actingAs($user)->post('/attendance/break-start', []);
+    $response = $this->actingAs($user)->post('/attendance/break-start', ['latitude' => 23.8103, 'longitude' => 90.4125]);
 
     $response->assertRedirect();
     $response->assertSessionHas('error');
@@ -144,7 +144,7 @@ it('rejects ending a break that is not open', function () {
     $user = makeAttendanceUser();
 
     openAttendanceDayFromTrip($user);
-    $response = $this->actingAs($user)->post('/attendance/break-end', []);
+    $response = $this->actingAs($user)->post('/attendance/break-end', ['latitude' => 23.8103, 'longitude' => 90.4125]);
 
     $response->assertSessionHas('error');
 });
@@ -153,8 +153,8 @@ it('auto-closes a dangling break as a correction event on checkout', function ()
     $user = makeAttendanceUser();
 
     openAttendanceDayFromTrip($user);
-    $this->actingAs($user)->post('/attendance/break-start', ['idempotency_key' => 'bs'])->assertRedirect();
-    $this->actingAs($user)->post('/attendance/check-out', ['idempotency_key' => 'co'])->assertRedirect();
+    $this->actingAs($user)->post('/attendance/break-start', ['latitude' => 23.8103, 'longitude' => 90.4125, 'idempotency_key' => 'bs'])->assertRedirect();
+    $this->actingAs($user)->post('/attendance/check-out', ['latitude' => 23.8103, 'longitude' => 90.4125, 'idempotency_key' => 'co'])->assertRedirect();
 
     $record = AttendanceRecord::where('user_id', $user->id)->first();
 
@@ -185,7 +185,7 @@ it('captures the factory and location name on checkout', function () {
     $factory = Factory::create(['account_id' => 'ACC-ABC', 'name' => 'Factory ABC', 'status' => 'active']);
 
     openAttendanceDayFromTrip($user);
-    $this->actingAs($user)->post('/attendance/check-out', [
+    $this->actingAs($user)->post('/attendance/check-out', ['latitude' => 23.8103, 'longitude' => 90.4125, 
         'factory_id' => $factory->id,
         'location_name' => 'Factory ABC - Gate 2',
     ])->assertRedirect();
@@ -202,7 +202,7 @@ it('flags an anomaly when checking out far from every known factory/stop with no
     Factory::create(['account_id' => 'ACC-GEO3', 'name' => 'Geo Factory Checkout', 'status' => 'active', 'latitude' => 23.8103, 'longitude' => 90.4125]);
 
     openAttendanceDayFromTrip($user);
-    $this->actingAs($user)->post('/attendance/check-out', [
+    $this->actingAs($user)->post('/attendance/check-out', ['latitude' => 23.8103, 'longitude' => 90.4125, 
         'idempotency_key' => 'co-geo-out',
         'latitude' => 24.5000,
         'longitude' => 91.8000,
@@ -220,7 +220,7 @@ it('does not flag a checkout far from every known factory/stop when the user man
     $factory = Factory::create(['account_id' => 'ACC-GEO4', 'name' => 'Geo Factory Manual', 'status' => 'active', 'latitude' => 23.8103, 'longitude' => 90.4125]);
 
     openAttendanceDayFromTrip($user);
-    $this->actingAs($user)->post('/attendance/check-out', [
+    $this->actingAs($user)->post('/attendance/check-out', ['latitude' => 23.8103, 'longitude' => 90.4125, 
         'idempotency_key' => 'co-geo-out2',
         'latitude' => 24.5000,
         'longitude' => 91.8000,
@@ -238,7 +238,7 @@ it('fans out check-out to a pending trip drop-off', function () {
     $tripPassenger = TripPassenger::create(['trip_id' => $trip->id, 'user_id' => $user->id, 'status' => 'boarded']);
 
     openAttendanceDayFromTrip($user);
-    $this->actingAs($user)->post('/attendance/check-out', [])->assertRedirect();
+    $this->actingAs($user)->post('/attendance/check-out', ['latitude' => 23.8103, 'longitude' => 90.4125, 'latitude' => 23.8103, 'longitude' => 90.4125])->assertRedirect();
 
     $tripPassenger->refresh();
     expect($tripPassenger->status)->toBe('completed');
@@ -336,4 +336,18 @@ it('shows the trip driver and check-in source in the report and export, and filt
     expect($csv)->toContain('Rahim Driver')->toContain('self_service');
     $this->actingAs($viewer)->get('/attendance/reports/export?format=excel')->assertOk()->assertDownload();
     $this->actingAs($viewer)->get('/attendance/reports/export?format=pdf')->assertOk()->assertHeader('content-type', 'application/pdf');
+});
+
+it('refuses a break start without location', function () {
+    $user = User::factory()->create(['user_type' => 'employee', 'status' => 'active']);
+    Permission::firstOrCreate(['name' => 'capture-own-attendance', 'guard_name' => 'web']);
+    app()[PermissionRegistrar::class]->forgetCachedPermissions();
+    $user->givePermissionTo('capture-own-attendance');
+    AttendanceRecord::create(['user_id' => $user->id, 'work_date' => today()->toDateString(), 'status' => 'checked_in']);
+
+    $this->actingAs($user)
+        ->post('/attendance/break-start', ['idempotency_key' => 'no-gps-break'])
+        ->assertSessionHasErrors(['latitude', 'longitude']);
+
+    expect(AttendanceRecord::where('user_id', $user->id)->whereDate('work_date', today())->value('status'))->toBe('checked_in');
 });

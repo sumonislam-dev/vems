@@ -80,7 +80,7 @@ it('lets a passenger check themselves in while the trip is in progress', functio
     AttendanceRecord::create(['user_id' => $employee->id, 'work_date' => today()->toDateString(), 'status' => 'checked_in']);
 
     $this->actingAs($employee)
-        ->post(route('trips.passengers.check-in', ['trip' => $trip->id, 'tripPassenger' => $row->id]), ['idempotency_key' => 'self-1'])
+        ->post(route('trips.passengers.check-in', ['trip' => $trip->id, 'tripPassenger' => $row->id]), ['latitude' => 23.8103, 'longitude' => 90.4125, 'idempotency_key' => 'self-1'])
         ->assertRedirect();
 
     expect($row->fresh()->status)->toBe('boarded');
@@ -92,7 +92,7 @@ it('does not let a passenger check in before the trip has started', function () 
     $row = TripPassenger::create(['trip_id' => $trip->id, 'user_id' => $employee->id, 'status' => 'pending']);
 
     $this->actingAs($employee)
-        ->post(route('trips.passengers.check-in', ['trip' => $trip->id, 'tripPassenger' => $row->id]))
+        ->post(route('trips.passengers.check-in', ['trip' => $trip->id, 'tripPassenger' => $row->id]), ['latitude' => 23.8103, 'longitude' => 90.4125])
         ->assertForbidden();
 
     expect($row->fresh()->status)->toBe('pending');
@@ -105,7 +105,7 @@ it('does not let a passenger check in someone else on the trip', function () {
     $row = TripPassenger::create(['trip_id' => $trip->id, 'user_id' => $colleague->id, 'status' => 'pending']);
 
     $this->actingAs($employee)
-        ->post(route('trips.passengers.check-in', ['trip' => $trip->id, 'tripPassenger' => $row->id]))
+        ->post(route('trips.passengers.check-in', ['trip' => $trip->id, 'tripPassenger' => $row->id]), ['latitude' => 23.8103, 'longitude' => 90.4125])
         ->assertForbidden();
 
     expect($row->fresh()->status)->toBe('pending');

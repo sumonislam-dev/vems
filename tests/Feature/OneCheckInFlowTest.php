@@ -49,7 +49,7 @@ it('a day check-out drops the employee from every trip still boarded', function 
     $firstRow = TripPassenger::create(['trip_id' => $first->id, 'user_id' => $employee->id, 'status' => 'boarded']);
     $secondRow = TripPassenger::create(['trip_id' => $second->id, 'user_id' => $employee->id, 'status' => 'boarded']);
 
-    $this->actingAs($employee)->post('/attendance/check-out', ['idempotency_key' => 'day-out-1'])->assertRedirect();
+    $this->actingAs($employee)->post('/attendance/check-out', ['latitude' => 23.8103, 'longitude' => 90.4125, 'idempotency_key' => 'day-out-1'])->assertRedirect();
 
     expect($firstRow->fresh()->status)->toBe('completed');
     expect($secondRow->fresh()->status)->toBe('completed');
@@ -72,7 +72,7 @@ it('starting a trip boards nobody; each passenger checks in on the trip itself',
     expect($row->fresh()->status)->toBe('pending');
 
     $this->actingAs($passenger)
-        ->post(route('trips.passengers.check-in', ['trip' => $trip->id, 'tripPassenger' => $row->id]))
+        ->post(route('trips.passengers.check-in', ['trip' => $trip->id, 'tripPassenger' => $row->id]), ['latitude' => 23.8103, 'longitude' => 90.4125])
         ->assertRedirect();
 
     expect($row->fresh()->status)->toBe('boarded');
@@ -86,13 +86,13 @@ it('boarding a trip opens the day, and getting off the last trip closes it', fun
     $morningRow = TripPassenger::create(['trip_id' => $morning->id, 'user_id' => $employee->id, 'status' => 'pending']);
     $afternoonRow = TripPassenger::create(['trip_id' => $afternoon->id, 'user_id' => $employee->id, 'status' => 'pending']);
 
-    $this->actingAs($employee)->post(route('trips.passengers.check-in', ['trip' => $morning->id, 'tripPassenger' => $morningRow->id]));
+    $this->actingAs($employee)->post(route('trips.passengers.check-in', ['trip' => $morning->id, 'tripPassenger' => $morningRow->id]), ['latitude' => 23.8103, 'longitude' => 90.4125]);
     expect(AttendanceRecord::where('user_id', $employee->id)->whereDate('work_date', today())->value('status'))->toBe('checked_in');
 
-    $this->actingAs($employee)->post(route('trips.passengers.check-out', ['trip' => $morning->id, 'tripPassenger' => $morningRow->id]));
+    $this->actingAs($employee)->post(route('trips.passengers.check-out', ['trip' => $morning->id, 'tripPassenger' => $morningRow->id]), ['latitude' => 23.8103, 'longitude' => 90.4125]);
     expect(AttendanceRecord::where('user_id', $employee->id)->whereDate('work_date', today())->value('status'))->toBe('checked_out');
 
-    $this->actingAs($employee)->post(route('trips.passengers.check-in', ['trip' => $afternoon->id, 'tripPassenger' => $afternoonRow->id]));
+    $this->actingAs($employee)->post(route('trips.passengers.check-in', ['trip' => $afternoon->id, 'tripPassenger' => $afternoonRow->id]), ['latitude' => 23.8103, 'longitude' => 90.4125]);
     expect(AttendanceRecord::where('user_id', $employee->id)->whereDate('work_date', today())->value('status'))->toBe('checked_in');
 });
 
@@ -101,11 +101,11 @@ it('a pick-up or drop-off does not count as attendance', function () {
     $pickup = oneCheckInTrip(['trip_type' => 'pick-up']);
     $row = TripPassenger::create(['trip_id' => $pickup->id, 'user_id' => $employee->id, 'status' => 'pending']);
 
-    $this->actingAs($employee)->post(route('trips.passengers.check-in', ['trip' => $pickup->id, 'tripPassenger' => $row->id]))->assertRedirect();
+    $this->actingAs($employee)->post(route('trips.passengers.check-in', ['trip' => $pickup->id, 'tripPassenger' => $row->id]), ['latitude' => 23.8103, 'longitude' => 90.4125])->assertRedirect();
     expect($row->fresh()->status)->toBe('boarded');
     expect(AttendanceRecord::where('user_id', $employee->id)->whereDate('work_date', today())->exists())->toBeFalse();
 
-    $this->actingAs($employee)->post(route('trips.passengers.check-out', ['trip' => $pickup->id, 'tripPassenger' => $row->id]))->assertRedirect();
+    $this->actingAs($employee)->post(route('trips.passengers.check-out', ['trip' => $pickup->id, 'tripPassenger' => $row->id]), ['latitude' => 23.8103, 'longitude' => 90.4125])->assertRedirect();
     expect($row->fresh()->status)->toBe('completed');
 });
 
@@ -116,8 +116,8 @@ it('getting off a pick-up does not close a day opened by a training trip', funct
     $pickupRow = TripPassenger::create(['trip_id' => $pickup->id, 'user_id' => $employee->id, 'status' => 'boarded']);
     $trainingRow = TripPassenger::create(['trip_id' => $training->id, 'user_id' => $employee->id, 'status' => 'pending']);
 
-    $this->actingAs($employee)->post(route('trips.passengers.check-in', ['trip' => $training->id, 'tripPassenger' => $trainingRow->id]))->assertRedirect();
-    $this->actingAs($employee)->post(route('trips.passengers.check-out', ['trip' => $pickup->id, 'tripPassenger' => $pickupRow->id]))->assertRedirect();
+    $this->actingAs($employee)->post(route('trips.passengers.check-in', ['trip' => $training->id, 'tripPassenger' => $trainingRow->id]), ['latitude' => 23.8103, 'longitude' => 90.4125])->assertRedirect();
+    $this->actingAs($employee)->post(route('trips.passengers.check-out', ['trip' => $pickup->id, 'tripPassenger' => $pickupRow->id]), ['latitude' => 23.8103, 'longitude' => 90.4125])->assertRedirect();
 
     expect(AttendanceRecord::where('user_id', $employee->id)->whereDate('work_date', today())->value('status'))->toBe('checked_in');
 });
@@ -130,7 +130,7 @@ it('keeps the day open while the employee is still on another trip', function ()
     TripPassenger::create(['trip_id' => $second->id, 'user_id' => $employee->id, 'status' => 'boarded']);
     AttendanceRecord::create(['user_id' => $employee->id, 'work_date' => today()->toDateString(), 'status' => 'checked_in']);
 
-    $this->actingAs($employee)->post(route('trips.passengers.check-out', ['trip' => $first->id, 'tripPassenger' => $firstRow->id]));
+    $this->actingAs($employee)->post(route('trips.passengers.check-out', ['trip' => $first->id, 'tripPassenger' => $firstRow->id]), ['latitude' => 23.8103, 'longitude' => 90.4125]);
 
     expect(AttendanceRecord::where('user_id', $employee->id)->whereDate('work_date', today())->value('status'))->toBe('checked_in');
 });
@@ -187,7 +187,7 @@ it('only training, inspection, complaints and incident inspection trips count as
     $trip = oneCheckInTrip(['trip_type' => $type]);
     $row = TripPassenger::create(['trip_id' => $trip->id, 'user_id' => $employee->id, 'status' => 'pending']);
 
-    $this->actingAs($employee)->post(route('trips.passengers.check-in', ['trip' => $trip->id, 'tripPassenger' => $row->id]))->assertRedirect();
+    $this->actingAs($employee)->post(route('trips.passengers.check-in', ['trip' => $trip->id, 'tripPassenger' => $row->id]), ['latitude' => 23.8103, 'longitude' => 90.4125])->assertRedirect();
 
     expect($row->fresh()->status)->toBe('boarded');
     expect(AttendanceRecord::where('user_id', $employee->id)->whereDate('work_date', today())->exists())->toBe($counts);
@@ -211,4 +211,36 @@ it('the attendance page shows the same trip rows as the dashboard banner', funct
     $this->actingAs($employee)->get('/attendance')->assertInertia(fn (AssertableInertia $page) => $page
         ->where('trips.0.trip_id', $trip->id)
         ->where('trips.0.action', 'check_in'));
+});
+
+it('refuses a trip check-in or check-out without location and records nothing', function () {
+    $employee = oneCheckInUser(['view-own-trips', 'capture-own-trip-attendance']);
+    $trip = oneCheckInTrip();
+    $row = TripPassenger::create(['trip_id' => $trip->id, 'user_id' => $employee->id, 'status' => 'pending']);
+
+    $this->actingAs($employee)
+        ->post(route('trips.passengers.check-in', ['trip' => $trip->id, 'tripPassenger' => $row->id]))
+        ->assertSessionHasErrors(['latitude', 'longitude']);
+
+    expect($row->fresh()->status)->toBe('pending');
+    expect(AttendanceRecord::where('user_id', $employee->id)->exists())->toBeFalse();
+
+    $row->update(['status' => 'boarded']);
+
+    $this->actingAs($employee)
+        ->post(route('trips.passengers.check-out', ['trip' => $trip->id, 'tripPassenger' => $row->id]))
+        ->assertSessionHasErrors(['latitude', 'longitude']);
+
+    expect($row->fresh()->status)->toBe('boarded');
+});
+
+it('refuses an attendance check-out without location and keeps the day open', function () {
+    $employee = oneCheckInUser(['capture-own-attendance']);
+    oneCheckInDay($employee, 'checked_in');
+
+    $this->actingAs($employee)
+        ->post('/attendance/check-out', ['idempotency_key' => 'no-gps-1'])
+        ->assertSessionHasErrors(['latitude', 'longitude']);
+
+    expect(AttendanceRecord::where('user_id', $employee->id)->whereDate('work_date', today())->value('status'))->toBe('checked_in');
 });
