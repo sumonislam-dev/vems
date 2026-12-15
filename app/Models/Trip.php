@@ -711,6 +711,24 @@ class Trip extends Model
         return $this->status === TripStatus::InProgress->value;
     }
 
+    /**
+     * Another trip this trip's vehicle is still out on (in progress, from any
+     * day), which has to be completed or cancelled before this one can start.
+     * Null when the trip has no vehicle or the vehicle is free.
+     */
+    public function vehicleBusyWith(): ?self
+    {
+        if (! $this->vehicle_id) {
+            return null;
+        }
+
+        return static::where('vehicle_id', $this->vehicle_id)
+            ->whereKeyNot($this->id)
+            ->where('status', TripStatus::InProgress->value)
+            ->oldest('actual_start_time')
+            ->first(['id', 'trip_number', 'vehicle_id', 'scheduled_date', 'actual_start_time']);
+    }
+
     public function isCompleted(): bool
     {
         return $this->status === TripStatus::Completed->value;

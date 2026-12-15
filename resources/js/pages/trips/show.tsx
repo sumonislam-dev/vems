@@ -28,8 +28,9 @@ import {
     TripVehicleAssignment,
     User as UserType,
 } from '@/types';
-import { Head, router, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
+    AlertTriangle,
     Ban,
     Building2,
     Calendar,
@@ -255,6 +256,8 @@ type ShowTripProps = {
     /** approve-trips, or a department head deciding on their own department's trip */
     canApprove?: boolean;
     canReject?: boolean;
+    /** Another trip still in progress on this vehicle; Start is blocked until it ends */
+    vehicleBusyWith?: { id: number; trip_number: string } | null;
 };
 
 const formatAuditAction = (action: string) => action.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
@@ -271,6 +274,7 @@ export default function ShowTrip({
     availableVehicles = [],
     canApprove = false,
     canReject = false,
+    vehicleBusyWith = null,
 }: ShowTripProps) {
     const pageProps = usePage().props as unknown as { auth?: { user?: { id?: number } } };
     const currentUserId = pageProps.auth?.user?.id;
@@ -898,7 +902,20 @@ export default function ShowTrip({
                                     )}
                                     {showReject && <TripRejectDialog tripId={trip.id} />}
 
-                                    {showStart && (
+                                    {showStart && vehicleBusyWith && (
+                                        <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                                            <p>
+                                                This vehicle is still on trip{' '}
+                                                <Link href={route('trips.show', vehicleBusyWith.id)} className="font-medium underline">
+                                                    {vehicleBusyWith.trip_number}
+                                                </Link>
+                                                , which is in progress. Complete or cancel it before starting this trip.
+                                            </p>
+                                        </div>
+                                    )}
+
+                                    {showStart && !vehicleBusyWith && (
                                         <Button
                                             className="w-full bg-green-600 hover:bg-green-700"
                                             onClick={openStartTripDialog}
