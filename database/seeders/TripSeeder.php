@@ -94,7 +94,7 @@ class TripSeeder extends Seeder
                 $vehicleId = $vehicleIds[array_rand($vehicleIds)];
                 $status = $this->weightedChoice($statuses, $statusWeights);
                 if ($status === 'in_progress') {
-                    if (!$scheduledDate->isSameDay($today) || isset($busyVehicleIds[$vehicleId])) {
+                    if (! $scheduledDate->isSameDay($today) || isset($busyVehicleIds[$vehicleId])) {
                         $status = 'completed';
                     } else {
                         $busyVehicleIds[$vehicleId] = true;
@@ -107,7 +107,7 @@ class TripSeeder extends Seeder
                     ? $requesterIds[array_rand($requesterIds)]
                     : null;
 
-                $driverId = !empty($driverIds) ? $driverIds[array_rand($driverIds)] : null;
+                $driverId = ! empty($driverIds) ? $driverIds[array_rand($driverIds)] : null;
 
                 $trip = Trip::create([
                     'trip_number' => sprintf('TRP-REP-%05d', $i),
@@ -118,7 +118,7 @@ class TripSeeder extends Seeder
                     'requested_by' => $requestedBy,
                     'approved_by' => $approvedBy,
                     'trip_type' => $tripTypes[array_rand($tripTypes)],
-                    'team_number' => 'TEAM-' . random_int(1, 12),
+                    'team_number' => 'TEAM-'.random_int(1, 12),
                     'description' => 'Auto-generated trip for report analytics sample data.',
                     'schedule_type' => $scheduleTypes[array_rand($scheduleTypes)],
                     'priority' => ['low', 'medium', 'high', 'urgent'][array_rand(['low', 'medium', 'high', 'urgent'])],
@@ -137,8 +137,8 @@ class TripSeeder extends Seeder
                     'end_time' => $status === 'completed'
                         ? $scheduledDate->copy()->setTimeFromTimeString($endTime->format('H:i:s'))
                         : null,
-                    'start_location' => 'Pickup Zone ' . random_int(1, 20),
-                    'end_location' => 'Drop Zone ' . random_int(1, 20),
+                    'start_location' => 'Pickup Zone '.random_int(1, 20),
+                    'end_location' => 'Drop Zone '.random_int(1, 20),
                     'odometer_start' => random_int(10000, 90000),
                     'odometer_end' => random_int(90001, 120000),
                     'actual_duration' => $status === 'completed' ? $durationMinutes + random_int(-5, 20) : null,
