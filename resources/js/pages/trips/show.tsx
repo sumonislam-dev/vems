@@ -788,22 +788,30 @@ export default function ShowTrip({
                             </Card>
                         )}
 
-                        {trip.logistics && trip.logistics.length > 0 && (
+                        {((trip.logistics?.length ?? 0) > 0 || trip.logistics_details) && (
                             <Card>
                                 <CardHeader>
                                     <CardTitle className="flex items-center gap-2">
                                         <Building2 className="h-5 w-5" />
-                                        Logistics ({trip.logistics.length})
+                                        Logistics{trip.logistics?.length ? ` (${trip.logistics.length})` : ''}
                                     </CardTitle>
                                 </CardHeader>
-                                <CardContent>
-                                    <div className="flex flex-wrap gap-2">
-                                        {trip.logistics.map((log) => (
-                                            <Badge key={log.id} variant="secondary">
-                                                {log.name}
-                                            </Badge>
-                                        ))}
-                                    </div>
+                                <CardContent className="space-y-3">
+                                    {trip.logistics && trip.logistics.length > 0 && (
+                                        <div className="flex flex-wrap gap-2">
+                                            {trip.logistics.map((log) => (
+                                                <Badge key={log.id} variant="secondary">
+                                                    {log.name}
+                                                </Badge>
+                                            ))}
+                                        </div>
+                                    )}
+                                    {trip.logistics_details && (
+                                        <div>
+                                            <p className="text-xs font-medium text-muted-foreground">Details</p>
+                                            <p className="text-sm whitespace-pre-line">{trip.logistics_details}</p>
+                                        </div>
+                                    )}
                                 </CardContent>
                             </Card>
                         )}

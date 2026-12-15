@@ -43,6 +43,7 @@ class Trip extends Model
         'trip_type',
         'team_number',
         'remarks',
+        'logistics_details',
         'description',
         'schedule_type',
         'priority',
