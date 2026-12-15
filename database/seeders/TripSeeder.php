@@ -79,6 +79,10 @@ class TripSeeder extends Seeder
             $passengerIds,
             $stopIds
         ) {
+            // A vehicle runs one trip at a time, so the sample keeps at most
+            // one in progress per vehicle, and only on a trip scheduled today
+            $busyVehicleIds = [];
+
             for ($i = 1; $i <= $tripCount; $i++) {
                 $scheduledDate = (clone $today)->subDays(random_int(0, 59));
                 $startHour = random_int(6, 20);
@@ -87,7 +91,15 @@ class TripSeeder extends Seeder
                 $durationMinutes = random_int(35, 140);
                 $endTime = (clone $startTime)->addMinutes($durationMinutes);
 
+                $vehicleId = $vehicleIds[array_rand($vehicleIds)];
                 $status = $this->weightedChoice($statuses, $statusWeights);
+                if ($status === 'in_progress') {
+                    if (!$scheduledDate->isSameDay($today) || isset($busyVehicleIds[$vehicleId])) {
+                        $status = 'completed';
+                    } else {
+                        $busyVehicleIds[$vehicleId] = true;
+                    }
+                }
                 $isCompleted = $status === 'completed';
 
                 $requestedBy = $requesterIds[array_rand($requesterIds)];
@@ -100,7 +112,7 @@ class TripSeeder extends Seeder
                 $trip = Trip::create([
                     'trip_number' => sprintf('TRP-REP-%05d', $i),
                     'vehicle_route_id' => $routeIds[array_rand($routeIds)],
-                    'vehicle_id' => $vehicleIds[array_rand($vehicleIds)],
+                    'vehicle_id' => $vehicleId,
                     'driver_id' => $driverId,
                     'department_id' => $departmentIds[array_rand($departmentIds)],
                     'requested_by' => $requestedBy,

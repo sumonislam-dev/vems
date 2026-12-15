@@ -723,6 +723,10 @@ class TripController extends Controller implements HasMiddleware
             'availableVehicles' => $availableVehicles,
             'canApprove' => auth()->user()->canApproveTrip($trip),
             'canReject' => auth()->user()->canRejectTrip($trip),
+            // The trip holding this vehicle, which blocks Start until it ends
+            'vehicleBusyWith' => $trip->canTransitionTo(TripStatus::InProgress)
+                ? $trip->vehicleBusyWith()?->only(['id', 'trip_number'])
+                : null,
         ]);
     }
 

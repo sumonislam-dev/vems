@@ -514,3 +514,75 @@ it('refuses start/complete to a driver not assigned to the trip vehicle', functi
     $trip->refresh();
     expect($trip->status)->toBe('approved');
 });
+
+it('refuses to start a trip while its vehicle is still on another trip in progress', function () {
+    seedTripStatePermissions();
+    $manager = makeTripStateUser('starter-busy-1');
+    $manager->givePermissionTo('edit-trips');
+    $vehicle = makeStateVehicle();
+
+    $running = makeStateTrip(['status' => 'approved', 'vehicle_id' => $vehicle->id]);
+    $this->actingAs($manager)->post("/trips/{$running->id}/start")->assertSessionHas('success');
+
+    $next = makeStateTrip(['status' => 'approved', 'vehicle_id' => $vehicle->id, 'scheduled_start_time' => '10:00:00', 'scheduled_end_time' => '11:00:00']);
+
+    $this->actingAs($manager)->post("/trips/{$next->id}/start")
+        ->assertRedirect()
+        ->assertSessionHas('error', fn ($message) => str_contains($message, $running->trip_number));
+
+    expect($next->fresh()->status)->toBe('approved')
+        ->and($next->fresh()->actual_start_time)->toBeNull();
+
+    // Once the first trip is completed the vehicle is free again
+    $this->actingAs($manager)->post("/trips/{$running->id}/complete")->assertSessionHas('success');
+    $this->actingAs($manager)->post("/trips/{$next->id}/start")->assertSessionHas('success');
+
+    expect($next->fresh()->status)->toBe('in_progress');
+});
+
+it('blocks the start for a trip in progress left over from an earlier day', function () {
+    seedTripStatePermissions();
+    $driver = makeTripStateUser('busy-driver-1');
+    $driver->givePermissionTo('check-in-trips');
+    $vehicle = makeStateVehicle(['driver_id' => $driver->id]);
+
+    makeStateTrip(['status' => 'in_progress', 'vehicle_id' => $vehicle->id, 'scheduled_date' => '2026-05-01', 'actual_start_time' => '2026-05-01 08:00:00']);
+    $today = makeStateTrip(['status' => 'approved', 'vehicle_id' => $vehicle->id, 'scheduled_date' => '2026-05-03']);
+
+    $this->actingAs($driver)->post("/trips/{$today->id}/start")->assertSessionHas('error');
+
+    expect($today->fresh()->status)->toBe('approved');
+});
+
+it('lets a trip start while a different vehicle has a trip in progress', function () {
+    seedTripStatePermissions();
+    $manager = makeTripStateUser('starter-busy-2');
+    $manager->givePermissionTo('edit-trips');
+
+    makeStateTrip(['status' => 'in_progress', 'vehicle_id' => makeStateVehicle()->id]);
+    $trip = makeStateTrip(['status' => 'approved', 'vehicle_id' => makeStateVehicle()->id]);
+
+    $this->actingAs($manager)->post("/trips/{$trip->id}/start")->assertSessionHas('success');
+
+    expect($trip->fresh()->status)->toBe('in_progress');
+});
+
+it('tells the trip page which trip in progress is blocking the start', function () {
+    seedTripStatePermissions();
+    $manager = makeTripStateUser('starter-busy-3');
+    $manager->givePermissionTo(Permission::firstOrCreate(['name' => 'view-trips', 'guard_name' => 'web']));
+    $manager->givePermissionTo('edit-trips');
+    $vehicle = makeStateVehicle();
+
+    $running = makeStateTrip(['status' => 'in_progress', 'vehicle_id' => $vehicle->id]);
+    $next = makeStateTrip(['status' => 'approved', 'vehicle_id' => $vehicle->id]);
+
+    $this->actingAs($manager)->get("/trips/{$next->id}")
+        ->assertInertia(fn ($page) => $page
+            ->where('vehicleBusyWith.id', $running->id)
+            ->where('vehicleBusyWith.trip_number', $running->trip_number));
+
+    // The running trip itself isn't blocked by anything
+    $this->actingAs($manager)->get("/trips/{$running->id}")
+        ->assertInertia(fn ($page) => $page->where('vehicleBusyWith', null));
+});

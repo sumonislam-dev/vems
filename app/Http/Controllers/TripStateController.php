@@ -172,7 +172,23 @@ class TripStateController extends Controller implements HasMiddleware
                 'odometer_start.min' => "The reading can't be below this vehicle's last recorded reading (".number_format($lastReading).' km).',
             ]);
 
-            $trip->startTrip($validated['odometer_start'] ?? null);
+            // A vehicle runs one trip at a time. Lock its row so two starts
+            // sent together can't both find it free.
+            $busyWith = DB::transaction(function () use ($trip, $validated) {
+                DB::table('vehicles')->where('id', $trip->vehicle_id)->lockForUpdate()->first();
+
+                if ($busyWith = $trip->vehicleBusyWith()) {
+                    return $busyWith;
+                }
+
+                $trip->startTrip($validated['odometer_start'] ?? null);
+
+                return null;
+            });
+
+            if ($busyWith) {
+                return back()->with('error', "This vehicle is still on trip {$busyWith->trip_number}, which is in progress. Complete or cancel it before starting this trip.");
+            }
 
             return back()->with('success', 'Trip started successfully!');
         } catch (ValidationException $e) {
