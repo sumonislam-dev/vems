@@ -62,6 +62,7 @@ export default function CreateRoute({ stops: initialStops, zones, defaultZoneId 
     const [stops, setStops] = useState<Stop[]>(initialStops);
     const [showMapPicker, setShowMapPicker] = useState(false);
     const [mapPickerStopIndex, setMapPickerStopIndex] = useState<number | null>(null);
+    const [mapPickerError, setMapPickerError] = useState<string | null>(null);
     const [manualDistanceMode, setManualDistanceMode] = useState(false);
     const [stopsValidationError, setStopsValidationError] = useState<string | null>(null);
 
@@ -215,28 +216,33 @@ export default function CreateRoute({ stops: initialStops, zones, defaultZoneId 
     // Handle opening map for specific stop
     const handleOpenMapForStop = (index: number) => {
         setMapPickerStopIndex(index);
+        setMapPickerError(null);
         setShowMapPicker(true);
     };
 
-    // Handle creating stop from map
+    // Save the stop the user confirmed on the map. On failure the map stays
+    // open with a message (returning false keeps the picker's form filled in).
     const handleCreateStopFromMap = async (stopData: { name: string; address: string; latitude: number; longitude: number }) => {
-        try {
-            const newStop = await handleCreateStop({
-                name: stopData.name,
-                description: stopData.address,
-                latitude: stopData.latitude,
-                longitude: stopData.longitude,
-            });
+        setMapPickerError(null);
+        const newStop = await handleCreateStop({
+            name: stopData.name,
+            description: stopData.address,
+            latitude: stopData.latitude,
+            longitude: stopData.longitude,
+        });
 
-            if (newStop && mapPickerStopIndex !== null) {
-                updateStop(mapPickerStopIndex, 'stop_id', newStop.id);
-            }
-
-            setShowMapPicker(false);
-            setMapPickerStopIndex(null);
-        } catch {
-            // map stop creation failure is non-critical
+        if (!newStop) {
+            setMapPickerError("Couldn't save this stop. Check the name and try again.");
+            return false;
         }
+
+        if (mapPickerStopIndex !== null) {
+            updateStop(mapPickerStopIndex, 'stop_id', newStop.id);
+        }
+
+        setShowMapPicker(false);
+        setMapPickerStopIndex(null);
+        return true;
     };
 
     const handleSubmit: FormEventHandler = (e) => {
@@ -550,6 +556,12 @@ export default function CreateRoute({ stops: initialStops, zones, defaultZoneId 
                                 ×
                             </Button>
                         </div>
+
+                        {mapPickerError && (
+                            <p role="alert" className="mb-3 text-sm font-medium text-destructive">
+                                {mapPickerError}
+                            </p>
+                        )}
 
                         <MapStopPicker
                             stops={stops.map((stop) => ({
