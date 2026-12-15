@@ -309,6 +309,28 @@ class Trip extends Model
         return $query->where('status', TripStatus::InProgress->value);
     }
 
+    /**
+     * The trips list's default order: in progress, then upcoming (pending,
+     * approved, assigned; soonest first), then completed, then rejected and
+     * cancelled (both latest first).
+     */
+    public function scopeListOrder($query)
+    {
+        $finished = TripStatus::valuesOf(TripStatus::Completed, TripStatus::Rejected, TripStatus::Cancelled);
+        $finishedIn = implode(', ', array_fill(0, count($finished), '?'));
+
+        return $query
+            ->orderByRaw('CASE WHEN status = ? THEN 0 WHEN status = ? THEN 2 WHEN status IN (?, ?) THEN 3 ELSE 1 END', [
+                TripStatus::InProgress->value,
+                ...$finished,
+            ])
+            ->orderByRaw("CASE WHEN status IN ({$finishedIn}) THEN scheduled_date END DESC", $finished)
+            ->orderByRaw("CASE WHEN status IN ({$finishedIn}) THEN scheduled_start_time END DESC", $finished)
+            ->orderBy('scheduled_date')
+            ->orderBy('scheduled_start_time')
+            ->orderBy('id');
+    }
+
     public function scopeCompleted($query)
     {
         return $query->where('status', TripStatus::Completed->value);

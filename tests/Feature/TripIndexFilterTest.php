@@ -245,3 +245,31 @@ it('searches trips by description and location', function () {
     expect($ids('Gazipur'))->toBe([$byDescription->id])
         ->and($ids('Savar'))->toBe([$byLocation->id]);
 });
+
+it('lists trips in progress first, then upcoming soonest first, then completed latest first', function () {
+    seedTripIndexFilterPermissions();
+    $user = makeTripIndexFilterUser();
+    $user->givePermissionTo('view-trips');
+
+    $cancelled = makeTripIndexFilterTrip($user, ['status' => 'cancelled', 'scheduled_date' => '2026-05-09']);
+    $oldCompleted = makeTripIndexFilterTrip($user, ['status' => 'completed', 'scheduled_date' => '2026-05-01']);
+    $laterUpcoming = makeTripIndexFilterTrip($user, ['status' => 'approved', 'scheduled_date' => '2026-05-08']);
+    $running = makeTripIndexFilterTrip($user, ['status' => 'in_progress', 'scheduled_date' => '2026-05-03']);
+    $newCompleted = makeTripIndexFilterTrip($user, ['status' => 'completed', 'scheduled_date' => '2026-05-02']);
+    $soonPending = makeTripIndexFilterTrip($user, ['status' => 'pending', 'scheduled_date' => '2026-05-04']);
+
+    $this->actingAs($user)->get('/trips')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page->where('trips.data', fn ($rows) => collect($rows)->pluck('id')->all() === [
+            $running->id,
+            $soonPending->id,
+            $laterUpcoming->id,
+            $newCompleted->id,
+            $oldCompleted->id,
+            $cancelled->id,
+        ]));
+
+    // A column the user sorts by still wins
+    $this->actingAs($user)->get('/trips?sort=scheduled_date&direction=desc')
+        ->assertInertia(fn ($page) => $page->where('trips.data.0.id', $cancelled->id));
+});

@@ -336,10 +336,12 @@ class TripController extends Controller implements HasMiddleware
             $query->where('vehicle_id', $request->vehicle_id);
         }
 
-        // Apply sorting
-        $sortColumn = $request->get('sort', 'scheduled_date');
-        $sortDirection = $request->get('direction', 'desc') === 'asc' ? 'asc' : 'desc';
-        $query->orderBy($sortColumn, $sortDirection);
+        // A column the user sorts by, otherwise in progress → upcoming → completed
+        if (! empty($validated['sort'])) {
+            $query->orderBy($validated['sort'], ($validated['direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc');
+        } else {
+            $query->listOrder();
+        }
 
         // Paginate
         $trips = $query->paginate($request->get('per_page', 15))
