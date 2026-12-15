@@ -185,7 +185,7 @@ it('captures the factory and location name on checkout', function () {
     $factory = Factory::create(['account_id' => 'ACC-ABC', 'name' => 'Factory ABC', 'status' => 'active']);
 
     openAttendanceDayFromTrip($user);
-    $this->actingAs($user)->post('/attendance/check-out', ['latitude' => 23.8103, 'longitude' => 90.4125, 
+    $this->actingAs($user)->post('/attendance/check-out', ['latitude' => 23.8103, 'longitude' => 90.4125,
         'factory_id' => $factory->id,
         'location_name' => 'Factory ABC - Gate 2',
     ])->assertRedirect();
@@ -202,7 +202,7 @@ it('flags an anomaly when checking out far from every known factory/stop with no
     Factory::create(['account_id' => 'ACC-GEO3', 'name' => 'Geo Factory Checkout', 'status' => 'active', 'latitude' => 23.8103, 'longitude' => 90.4125]);
 
     openAttendanceDayFromTrip($user);
-    $this->actingAs($user)->post('/attendance/check-out', ['latitude' => 23.8103, 'longitude' => 90.4125, 
+    $this->actingAs($user)->post('/attendance/check-out', ['latitude' => 23.8103, 'longitude' => 90.4125,
         'idempotency_key' => 'co-geo-out',
         'latitude' => 24.5000,
         'longitude' => 91.8000,
@@ -220,7 +220,7 @@ it('does not flag a checkout far from every known factory/stop when the user man
     $factory = Factory::create(['account_id' => 'ACC-GEO4', 'name' => 'Geo Factory Manual', 'status' => 'active', 'latitude' => 23.8103, 'longitude' => 90.4125]);
 
     openAttendanceDayFromTrip($user);
-    $this->actingAs($user)->post('/attendance/check-out', ['latitude' => 23.8103, 'longitude' => 90.4125, 
+    $this->actingAs($user)->post('/attendance/check-out', ['latitude' => 23.8103, 'longitude' => 90.4125,
         'idempotency_key' => 'co-geo-out2',
         'latitude' => 24.5000,
         'longitude' => 91.8000,
