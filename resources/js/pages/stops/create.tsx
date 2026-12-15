@@ -193,6 +193,7 @@ export default function CreateStop({ zones, defaultZoneId, stops }: CreateStopPr
                                 applyMapLocation({ name: stop.name, address: stop.address, latitude: stop.latitude, longitude: stop.longitude });
                             }}
                             onCreateStop={applyMapLocation}
+                            selectLabel="Use This Location"
                         />
                     </div>
                 </div>

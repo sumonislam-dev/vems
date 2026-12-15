@@ -208,6 +208,7 @@ export default function EditStop({ stop, zones, stops }: EditStopProps) {
                                 });
                             }}
                             onCreateStop={applyMapLocation}
+                            selectLabel="Use This Location"
                         />
                     </div>
                 </div>
