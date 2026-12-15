@@ -4,6 +4,8 @@ import React, { useEffect, useRef, useState } from 'react';
 interface Option {
     label: string;
     value: string;
+    /** A second, muted line under the label in the list; the search matches it too (e.g. a vehicle's driver) */
+    description?: string;
 }
 
 interface SearchableSelectProps {
@@ -45,7 +47,10 @@ export function SearchableSelect({
     // Filter options based on search term
     useEffect(() => {
         if (searchTerm) {
-            const filtered = options.filter((option) => option.label.toLowerCase().includes(searchTerm.toLowerCase()));
+            const term = searchTerm.toLowerCase();
+            const filtered = options.filter(
+                (option) => option.label.toLowerCase().includes(term) || !!option.description?.toLowerCase().includes(term),
+            );
             setFilteredOptions(filtered);
         } else {
             setFilteredOptions(options);
@@ -159,6 +164,7 @@ export function SearchableSelect({
                                         onClick={() => handleSelect(option)}
                                     >
                                         {option.label}
+                                        {option.description && <span className="block text-xs text-muted-foreground">{option.description}</span>}
                                     </div>
                                 ))
                             ) : (
