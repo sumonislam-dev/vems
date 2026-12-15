@@ -591,6 +591,7 @@ export default function CreateRoute({ stops: initialStops, zones, defaultZoneId 
                                 }
                             }}
                             onCreateStop={handleCreateStopFromMap}
+                            onlySelectedStops
                         />
                     </div>
                 </div>
