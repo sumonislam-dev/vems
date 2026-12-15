@@ -148,10 +148,21 @@ interface TripDetailsCardProps {
     departments: TripOption[];
     /** Only Logistics (assign-vehicles) picks the vehicle */
     canAssignVehicle: boolean;
+    /** The Description box; the create page leaves it out, edit keeps it for trips that have one */
+    showDescription?: boolean;
 }
 
 /** Vehicle, route, type, priority, department, locations, remarks */
-export function TripDetailsCard({ data, setData, errors, vehicles, routes, departments, canAssignVehicle }: TripDetailsCardProps) {
+export function TripDetailsCard({
+    data,
+    setData,
+    errors,
+    vehicles,
+    routes,
+    departments,
+    canAssignVehicle,
+    showDescription = true,
+}: TripDetailsCardProps) {
     const selectedVehicle = vehicles?.find((v) => v.value.toString() === data.vehicle_id);
 
     return (
@@ -266,7 +277,7 @@ export function TripDetailsCard({ data, setData, errors, vehicles, routes, depar
                 </div>
 
                 {/* Remarks | Description */}
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div className={`grid grid-cols-1 gap-3 ${showDescription ? 'md:grid-cols-2' : ''}`}>
                     <FormTextarea
                         label="Remarks"
                         name="remarks"
@@ -276,15 +287,17 @@ export function TripDetailsCard({ data, setData, errors, vehicles, routes, depar
                         rows={2}
                         error={errors.remarks}
                     />
-                    <FormTextarea
-                        label="Description"
-                        name="description"
-                        value={data.description}
-                        onChange={(value) => setData('description', value)}
-                        placeholder="Detailed description (optional)"
-                        rows={2}
-                        error={errors.description}
-                    />
+                    {showDescription && (
+                        <FormTextarea
+                            label="Description"
+                            name="description"
+                            value={data.description}
+                            onChange={(value) => setData('description', value)}
+                            placeholder="Detailed description (optional)"
+                            rows={2}
+                            error={errors.description}
+                        />
+                    )}
                 </div>
 
                 {/* Return Trip */}
