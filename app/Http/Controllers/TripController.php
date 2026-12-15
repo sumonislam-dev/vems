@@ -551,6 +551,8 @@ class TripController extends Controller implements HasMiddleware
             Log::error('Failed to create trip.', ['error' => $e->getMessage(), 'user_id' => auth()->id()]);
 
             return back()
+                // Flash too: the form shows its error at the bottom, out of view after the redirect
+                ->with('error', 'Something went wrong while creating the trip. Please try again.')
                 ->withErrors(['error' => 'Something went wrong while creating the trip. Please try again.'])
                 ->withInput();
         }
@@ -657,6 +659,8 @@ class TripController extends Controller implements HasMiddleware
             Log::error('Failed to create recurring trips.', ['error' => $e->getMessage(), 'user_id' => auth()->id()]);
 
             return back()
+                // Flash too: the form shows its error at the bottom, out of view after the redirect
+                ->with('error', 'Something went wrong while creating the recurring trips. Please try again.')
                 ->withErrors(['error' => 'Something went wrong while creating the recurring trips. Please try again.'])
                 ->withInput();
         }
@@ -900,6 +904,8 @@ class TripController extends Controller implements HasMiddleware
             Log::error('Failed to update trip.', ['error' => $e->getMessage(), 'trip_id' => $trip->id, 'user_id' => auth()->id()]);
 
             return back()
+                // Flash too: the form shows its error at the bottom, out of view after the redirect
+                ->with('error', 'Something went wrong while updating the trip. Please try again.')
                 ->withErrors(['error' => 'Something went wrong while updating the trip. Please try again.'])
                 ->withInput();
         }
