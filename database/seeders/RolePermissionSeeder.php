@@ -48,6 +48,8 @@ class RolePermissionSeeder extends Seeder
                 'delete-vehicles',
                 'assign-vehicles',
                 'export-vehicles',
+                'view-vehicle-tracking',
+                'track-trip-vehicle',
                 'manage-vehicle-downtime',
             ],
 
@@ -67,6 +69,8 @@ class RolePermissionSeeder extends Seeder
 
             'Passenger Attendance' => [
                 'capture-passenger-attendance',
+                // A passenger checking themselves in/out of a trip that is in progress
+                'capture-own-trip-attendance',
                 'correct-passenger-attendance',
             ],
 
@@ -210,6 +214,7 @@ class RolePermissionSeeder extends Seeder
                 'check-in-trips', 'check-out-trips',
                 'capture-passenger-attendance', 'correct-passenger-attendance',
                 'view-vehicles', 'create-vehicles', 'edit-vehicles', 'assign-vehicles', 'export-vehicles',
+                'view-vehicle-tracking',
                 'manage-vehicle-downtime',
                 'view-drivers', 'create-drivers', 'edit-drivers', 'export-drivers', 'import-drivers',
                 'view-vendors', 'create-vendors', 'edit-vendors',
@@ -226,7 +231,7 @@ class RolePermissionSeeder extends Seeder
             // and reports across the organisation, changes nothing
             'management' => [
                 'view-trips', 'view-own-trips', 'create-trips',
-                'view-vehicles', 'view-drivers', 'view-vendors', 'view-routes', 'view-factories',
+                'view-vehicles', 'view-vehicle-tracking', 'view-drivers', 'view-vendors', 'view-routes', 'view-factories',
                 'view-complaints', 'create-complaints',
                 'view-departments',
                 'view-reports', 'export-reports',
@@ -244,7 +249,8 @@ class RolePermissionSeeder extends Seeder
             ],
             // 6. Employee - Regular staff who request vehicles/trips and can raise feedback
             'employee' => [
-                'view-own-trips', 'create-trips',
+                'view-own-trips', 'create-trips', 'track-trip-vehicle',
+                'capture-own-trip-attendance',
                 'create-complaints', 'view-own-complaints',
                 'view-notifications',
                 'capture-own-attendance',
@@ -252,7 +258,7 @@ class RolePermissionSeeder extends Seeder
             // 7. Driver - Operates trips: check-in/out, passenger attendance
             'driver' => [
                 'view-vehicles',
-                'view-own-trips', 'check-in-trips', 'check-out-trips',
+                'view-own-trips', 'check-in-trips', 'check-out-trips', 'track-trip-vehicle',
                 'capture-passenger-attendance',
                 'create-complaints', 'view-own-complaints',
                 'view-notifications',

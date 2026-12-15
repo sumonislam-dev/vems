@@ -117,9 +117,21 @@ interface MapStopPickerProps {
         stop?: Stop;
     }>;
     onStopSelect: (stop: Stop) => void;
-    onCreateStop: (stopData: { name: string; address: string; latitude: number; longitude: number }) => void;
+    /** Called once the user confirms a new stop; return false (or resolve to false) to keep the form open, e.g. when saving failed */
+    onCreateStop: (stopData: NewStopData) => void | boolean | Promise<void | boolean>;
+    /** Label of the button in a saved stop's popup that picks it (default "Add to Route") */
+    selectLabel?: string;
+    /**
+     * Draw markers only for selectedStops (e.g. this route's stops) instead of
+     * every saved stop. Saved stops can still be found with the search; a stop
+     * picked there is shown while the user looks at it.
+     */
+    onlySelectedStops?: boolean;
     className?: string;
 }
+
+type NewStopData = { name: string; address: string; latitude: number; longitude: number };
+type LatLng = { lat: number; lng: number };
 
 // A geocoding search result, normalized across providers. Nominatim resolves
 // lat/lon up front; Google Places only returns a place_id from autocomplete,
@@ -152,35 +164,86 @@ function MapControls({ isCreatingStop, onToggleCreate, onLocate }: { isCreatingS
     );
 }
 
-function CreateStopForm({
-    newStopPosition,
-    newStopName,
-    newStopAddress,
-    onNameChange,
-    onAddressChange,
-    onCreate,
-    onCancel,
-}: {
-    newStopPosition: { lat: number; lng: number } | null;
-    newStopName: string;
-    newStopAddress: string;
-    onNameChange: (value: string) => void;
-    onAddressChange: (value: string) => void;
-    onCreate: () => void;
-    onCancel: () => void;
-}) {
+const coordsLabel = (position: LatLng) => `${position.lat.toFixed(6)}, ${position.lng.toFixed(6)}`;
+const COORDS_ADDRESS = /^-?\d+(\.\d+)?, -?\d+(\.\d+)?$/;
+
+/**
+ * A new stop waiting for the user to confirm it: a red marker on the map plus
+ * an editable name and address. A search result or a map click only fills
+ * this in; nothing reaches onCreateStop until the user presses Confirm.
+ */
+function useNewStopDraft(onCreateStop: MapStopPickerProps['onCreateStop']) {
+    const [isCreatingStop, setIsCreatingStop] = useState(false);
+    const [position, setPosition] = useState<LatLng | null>(null);
+    const [name, setName] = useState('');
+    const [address, setAddress] = useState('');
+    const [saving, setSaving] = useState(false);
+
+    const reset = useCallback(() => {
+        setIsCreatingStop(false);
+        setPosition(null);
+        setName('');
+        setAddress('');
+    }, []);
+
+    /** Show a found place on the map for the user to check */
+    const preview = useCallback((at: LatLng, placeName: string, placeAddress: string) => {
+        setIsCreatingStop(true);
+        setPosition(at);
+        setName(placeName);
+        setAddress(placeAddress);
+    }, []);
+
+    /** Put the marker where the user clicked (any click on the map starts a draft); a typed or searched address is kept */
+    const moveTo = useCallback((at: LatLng) => {
+        setIsCreatingStop(true);
+        setPosition(at);
+        setAddress((current) => (!current.trim() || COORDS_ADDRESS.test(current.trim()) ? coordsLabel(at) : current));
+    }, []);
+
+    const confirm = async () => {
+        if (!position || !name.trim() || saving) {
+            return;
+        }
+
+        setSaving(true);
+        try {
+            const result = await onCreateStop({
+                name: name.trim(),
+                address: address.trim() || coordsLabel(position),
+                latitude: position.lat,
+                longitude: position.lng,
+            });
+            if (result !== false) {
+                reset();
+            }
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const toggle = () => (isCreatingStop ? reset() : setIsCreatingStop(true));
+
+    return { isCreatingStop, position, name, address, saving, setName, setAddress, reset, preview, moveTo, confirm, toggle };
+}
+
+function CreateStopForm({ draft }: { draft: ReturnType<typeof useNewStopDraft> }) {
     return (
         <Card>
             <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-sm">
                     <MapPin className="h-4 w-4 text-red-500" />
-                    Create New Stop
+                    New Stop
                 </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-                <p className="text-sm text-muted-foreground">Click on the map to select the location for your new stop.</p>
+                <p className="text-sm text-muted-foreground">
+                    {draft.position
+                        ? 'Check the red marker on the map. Click the map to move it if it is not quite right, then confirm.'
+                        : 'Click on the map, or search above, to pick the location for your new stop.'}
+                </p>
 
-                {newStopPosition && (
+                {draft.position && (
                     <div className="space-y-3">
                         <div>
                             <label htmlFor="new_stop_name" className="text-sm font-medium">
@@ -189,8 +252,8 @@ function CreateStopForm({
                             <Input
                                 id="new_stop_name"
                                 name="new_stop_name"
-                                value={newStopName}
-                                onChange={(e) => onNameChange(e.target.value)}
+                                value={draft.name}
+                                onChange={(e) => draft.setName(e.target.value)}
                                 placeholder="Enter stop name"
                                 className="mt-1"
                             />
@@ -203,18 +266,20 @@ function CreateStopForm({
                             <Input
                                 id="new_stop_address"
                                 name="new_stop_address"
-                                value={newStopAddress}
-                                onChange={(e) => onAddressChange(e.target.value)}
+                                value={draft.address}
+                                onChange={(e) => draft.setAddress(e.target.value)}
                                 placeholder="Enter address (optional)"
                                 className="mt-1"
                             />
                         </div>
 
+                        <p className="text-xs text-muted-foreground">Location: {coordsLabel(draft.position)}</p>
+
                         <div className="flex gap-2">
-                            <Button type="button" onClick={onCreate} disabled={!newStopName.trim()} className="flex-1">
-                                Create Stop
+                            <Button type="button" onClick={draft.confirm} disabled={!draft.name.trim() || draft.saving} className="flex-1">
+                                {draft.saving ? 'Saving...' : 'Confirm Stop'}
                             </Button>
-                            <Button type="button" variant="outline" onClick={onCancel}>
+                            <Button type="button" variant="outline" onClick={draft.reset} disabled={draft.saving}>
                                 Cancel
                             </Button>
                         </div>
@@ -231,6 +296,27 @@ function isStopSelectedIn(selectedStops: MapStopPickerProps['selectedStops'], st
 
 function getStopOrderIn(selectedStops: MapStopPickerProps['selectedStops'], stopId: number) {
     return selectedStops.find((selected) => selected.stop_id === stopId)?.order;
+}
+
+/** The saved stops that get a marker: all, or only the selected ones plus the one being looked at */
+function stopsOnMap(stops: Stop[], selectedStops: MapStopPickerProps['selectedStops'], onlySelected: boolean, focusedStopId: number | null) {
+    return stops.filter(
+        (stop) =>
+            stop.latitude !== null &&
+            stop.longitude !== null &&
+            (!onlySelected || stop.id === focusedStopId || isStopSelectedIn(selectedStops, stop.id)),
+    );
+}
+
+/** Middle of the stops shown, or the region's default centre when there are none */
+function centreOf(stops: Stop[]): [number, number] {
+    if (stops.length === 0) {
+        return MAP_DEFAULT_CENTER;
+    }
+
+    const lat = stops.reduce((sum, stop) => sum + (stop.latitude || 0), 0) / stops.length;
+    const lng = stops.reduce((sum, stop) => sum + (stop.longitude || 0), 0) / stops.length;
+    return [lat, lng];
 }
 
 // Search box shared by both providers: filters saved stops locally, and
@@ -337,7 +423,7 @@ function LocationSearch({
                     aria-label="Search for a location"
                     value={searchQuery}
                     onChange={(e) => handleSearchChange(e.target.value)}
-                    placeholder="Search for a location..."
+                    placeholder="Search for a location, or click the map..."
                     className="pr-10 pl-10"
                 />
                 {searchQuery && (
@@ -366,6 +452,7 @@ function LocationSearch({
                                 <div className="border-b bg-muted/50 px-3 py-2 text-xs font-medium text-muted-foreground">Saved Stops</div>
                                 {savedStopResults.map((stop) => (
                                     <button
+                                        type="button"
                                         key={`saved-${stop.id}`}
                                         onClick={() => handleSavedStopSelect(stop)}
                                         className="flex w-full items-start gap-3 border-b px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-muted"
@@ -388,10 +475,11 @@ function LocationSearch({
                         {searchResults.length > 0 && (
                             <>
                                 <div className="border-b bg-muted/50 px-3 py-2 text-xs font-medium text-muted-foreground">
-                                    Map Locations (Click to create stop)
+                                    Map Locations (click to see it on the map)
                                 </div>
                                 {searchResults.map((result) => (
                                     <button
+                                        type="button"
                                         key={`geocoding-${result.place_id}`}
                                         onClick={() => handleGeocodingSelect(result)}
                                         className="flex w-full items-start gap-3 border-b px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-muted"
@@ -400,7 +488,7 @@ function LocationSearch({
                                         <div className="min-w-0 flex-1">
                                             <div className="truncate text-sm font-medium">{result.display_name.split(',')[0].trim()}</div>
                                             <div className="truncate text-xs text-muted-foreground">{result.display_name}</div>
-                                            <div className="mt-1 text-xs text-green-600">Click to create and add as stop</div>
+                                            <div className="mt-1 text-xs text-green-600">Click to check it on the map before adding</div>
                                         </div>
                                     </button>
                                 ))}
@@ -437,13 +525,31 @@ function MapClickHandler({ onMapClick }: { onMapClick: (lat: number, lng: number
 // OpenStreetMap / Leaflet implementation (default, free, no API key)
 // ---------------------------------------------------------------------------
 
-function LeafletStopMap({ stops, selectedStops, onStopSelect, onCreateStop, className = '' }: MapStopPickerProps) {
-    const [isCreatingStop, setIsCreatingStop] = useState(false);
-    const [newStopPosition, setNewStopPosition] = useState<{ lat: number; lng: number } | null>(null);
-    const [newStopName, setNewStopName] = useState('');
-    const [newStopAddress, setNewStopAddress] = useState('');
+function LeafletStopMap({
+    stops,
+    selectedStops,
+    onStopSelect,
+    onCreateStop,
+    selectLabel = 'Add to Route',
+    onlySelectedStops = false,
+    className = '',
+}: MapStopPickerProps) {
+    const draft = useNewStopDraft(onCreateStop);
+    const { isCreatingStop, moveTo } = draft;
     const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
     const mapRef = useRef<L.Map | null>(null);
+    // Saved stops' markers, so a stop picked in the search can open its popup
+    const markerRefs = useRef<Record<number, L.Marker | null>>({});
+    // The saved stop picked in the search (n changes on every pick, to reopen its popup)
+    const [focusedStop, setFocusedStop] = useState<{ id: number; n: number } | null>(null);
+    const visibleStops = stopsOnMap(stops, selectedStops, onlySelectedStops, focusedStop?.id ?? null);
+
+    // Its marker may only appear on this render, so open the popup afterwards
+    useEffect(() => {
+        if (focusedStop) {
+            markerRefs.current[focusedStop.id]?.openPopup();
+        }
+    }, [focusedStop]);
 
     const getCurrentLocation = useCallback(() => {
         if (navigator.geolocation) {
@@ -500,70 +606,28 @@ function LeafletStopMap({ stops, selectedStops, onStopSelect, onCreateStop, clas
             mapRef.current.setView([lat, lng], 15);
         }
 
-        const nameFromDisplay = result.display_name.split(',')[0].trim();
-
-        onCreateStop({
-            name: nameFromDisplay,
-            address: result.display_name,
-            latitude: lat,
-            longitude: lng,
-        });
+        // Show it for the user to check; it's added only when they confirm
+        draft.preview({ lat, lng }, result.display_name.split(',')[0].trim(), result.display_name);
     };
 
+    // Centre a saved stop and open its popup; its select button (selectLabel) picks it
     const handleSelectStop = (stop: Stop) => {
-        if (stop.latitude !== null && stop.longitude !== null && mapRef.current) {
-            mapRef.current.setView([stop.latitude, stop.longitude], 15);
-        }
-        onStopSelect(stop);
-    };
-
-    const handleMapClick = useCallback(
-        (lat: number, lng: number) => {
-            if (isCreatingStop) {
-                setNewStopPosition({ lat, lng });
-                setNewStopAddress(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
-            }
-        },
-        [isCreatingStop],
-    );
-
-    const handleCreateStop = () => {
-        if (newStopPosition && newStopName.trim()) {
-            onCreateStop({
-                name: newStopName.trim(),
-                address: newStopAddress.trim() || `${newStopPosition.lat.toFixed(6)}, ${newStopPosition.lng.toFixed(6)}`,
-                latitude: newStopPosition.lat,
-                longitude: newStopPosition.lng,
-            });
-
-            setIsCreatingStop(false);
-            setNewStopPosition(null);
-            setNewStopName('');
-            setNewStopAddress('');
-        }
-    };
-
-    const handleCancelCreation = () => {
-        setIsCreatingStop(false);
-        setNewStopPosition(null);
-        setNewStopName('');
-        setNewStopAddress('');
-    };
-
-    const getMapCenter = (): [number, number] => {
-        const validStops = stops.filter((stop) => stop.latitude !== null && stop.longitude !== null);
-        if (validStops.length === 0) {
-            return MAP_DEFAULT_CENTER;
+        if (stop.latitude === null || stop.longitude === null || !mapRef.current) {
+            onStopSelect(stop); // nowhere to show it on the map
+            return;
         }
 
-        const avgLat = validStops.reduce((sum, stop) => sum + (stop.latitude || 0), 0) / validStops.length;
-        const avgLng = validStops.reduce((sum, stop) => sum + (stop.longitude || 0), 0) / validStops.length;
-        return [avgLat, avgLng];
+        draft.reset();
+        mapRef.current.setView([stop.latitude, stop.longitude], 15);
+        setFocusedStop((current) => ({ id: stop.id, n: (current?.n ?? 0) + 1 }));
     };
+
+    // Any click on the map drops (or moves) the marker for a new stop
+    const handleMapClick = useCallback((lat: number, lng: number) => moveTo({ lat, lng }), [moveTo]);
 
     return (
         <div className={`space-y-4 ${className}`}>
-            <MapControls isCreatingStop={isCreatingStop} onToggleCreate={() => setIsCreatingStop(!isCreatingStop)} onLocate={getCurrentLocation} />
+            <MapControls isCreatingStop={isCreatingStop} onToggleCreate={draft.toggle} onLocate={getCurrentLocation} />
 
             <LocationSearch
                 stops={stops}
@@ -573,21 +637,11 @@ function LeafletStopMap({ stops, selectedStops, onStopSelect, onCreateStop, clas
                 onSelectGeocodingResult={handleSelectGeocodingResult}
             />
 
-            {isCreatingStop && (
-                <CreateStopForm
-                    newStopPosition={newStopPosition}
-                    newStopName={newStopName}
-                    newStopAddress={newStopAddress}
-                    onNameChange={setNewStopName}
-                    onAddressChange={setNewStopAddress}
-                    onCreate={handleCreateStop}
-                    onCancel={handleCancelCreation}
-                />
-            )}
+            {isCreatingStop && <CreateStopForm draft={draft} />}
 
             <div className="h-96 overflow-hidden rounded-lg border">
                 <MapContainer
-                    center={getMapCenter()}
+                    center={centreOf(visibleStops)}
                     zoom={MAP_DEFAULT_ZOOM}
                     minZoom={MAP_MIN_ZOOM}
                     maxBounds={MAP_BOUNDS}
@@ -602,48 +656,44 @@ function LeafletStopMap({ stops, selectedStops, onStopSelect, onCreateStop, clas
 
                     <MapClickHandler onMapClick={handleMapClick} />
 
-                    {stops
-                        .filter((stop) => stop.latitude !== null && stop.longitude !== null)
-                        .map((stop) => (
-                            <Marker
-                                key={stop.id}
-                                position={[stop.latitude!, stop.longitude!]}
-                                icon={stopIcon}
-                                eventHandlers={{
-                                    click: () => {
-                                        if (!isCreatingStop) {
-                                            onStopSelect(stop);
-                                        }
-                                    },
-                                }}
-                            >
-                                <Popup>
-                                    <div className="p-2">
-                                        <h3 className="font-semibold">{stop.name}</h3>
-                                        <p className="text-sm text-gray-600">{stop.address}</p>
-                                        {isStopSelectedIn(selectedStops, stop.id) && (
-                                            <Badge variant="secondary" className="mt-2">
-                                                Order: {getStopOrderIn(selectedStops, stop.id)}
-                                            </Badge>
-                                        )}
-                                        {!isCreatingStop && !isStopSelectedIn(selectedStops, stop.id) && (
-                                            <Button size="sm" className="mt-2 w-full" onClick={() => onStopSelect(stop)}>
-                                                Add to Route
-                                            </Button>
-                                        )}
-                                    </div>
-                                </Popup>
-                            </Marker>
-                        ))}
-
-                    {newStopPosition && (
-                        <Marker position={[newStopPosition.lat, newStopPosition.lng]} icon={newStopIcon}>
+                    {visibleStops.map((stop) => (
+                        <Marker
+                            key={stop.id}
+                            position={[stop.latitude!, stop.longitude!]}
+                            icon={stopIcon}
+                            ref={(marker) => {
+                                markerRefs.current[stop.id] = marker;
+                            }}
+                            eventHandlers={{
+                                // A stop opened from the search leaves the map again when its popup closes
+                                popupclose: () => setFocusedStop((current) => (current?.id === stop.id ? null : current)),
+                            }}
+                        >
                             <Popup>
                                 <div className="p-2">
-                                    <h3 className="font-semibold text-red-600">New Stop Location</h3>
-                                    <p className="text-sm text-gray-600">
-                                        {newStopPosition.lat.toFixed(6)}, {newStopPosition.lng.toFixed(6)}
-                                    </p>
+                                    <h3 className="font-semibold">{stop.name}</h3>
+                                    <p className="text-sm text-gray-600">{stop.address}</p>
+                                    {isStopSelectedIn(selectedStops, stop.id) && (
+                                        <Badge variant="secondary" className="mt-2">
+                                            Order: {getStopOrderIn(selectedStops, stop.id)}
+                                        </Badge>
+                                    )}
+                                    {!isStopSelectedIn(selectedStops, stop.id) && (
+                                        <Button type="button" size="sm" className="mt-2 w-full" onClick={() => onStopSelect(stop)}>
+                                            {selectLabel}
+                                        </Button>
+                                    )}
+                                </div>
+                            </Popup>
+                        </Marker>
+                    ))}
+
+                    {draft.position && (
+                        <Marker position={[draft.position.lat, draft.position.lng]} icon={newStopIcon}>
+                            <Popup>
+                                <div className="p-2">
+                                    <h3 className="font-semibold text-red-600">{draft.name || 'New Stop Location'}</h3>
+                                    <p className="text-sm text-gray-600">{draft.address || coordsLabel(draft.position)}</p>
                                 </div>
                             </Popup>
                         </Marker>
@@ -694,19 +744,27 @@ const googleMapOptions: google.maps.MapOptions = {
     },
 };
 
-function GoogleStopMap({ stops, selectedStops, onStopSelect, onCreateStop, className = '' }: MapStopPickerProps) {
+function GoogleStopMap({
+    stops,
+    selectedStops,
+    onStopSelect,
+    onCreateStop,
+    selectLabel = 'Add to Route',
+    onlySelectedStops = false,
+    className = '',
+}: MapStopPickerProps) {
     const { isLoaded, loadError } = useJsApiLoader({
         id: 'vems-google-map-script',
         googleMapsApiKey: GOOGLE_MAPS_API_KEY,
         libraries: GOOGLE_MAP_LIBRARIES,
     });
 
-    const [isCreatingStop, setIsCreatingStop] = useState(false);
-    const [newStopPosition, setNewStopPosition] = useState<{ lat: number; lng: number } | null>(null);
-    const [newStopName, setNewStopName] = useState('');
-    const [newStopAddress, setNewStopAddress] = useState('');
+    const draft = useNewStopDraft(onCreateStop);
+    const { isCreatingStop, preview, moveTo } = draft;
     const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
     const [activeInfoStopId, setActiveInfoStopId] = useState<number | null>(null);
+    // A stop opened from the search stays on the map while its info window is open
+    const visibleStops = stopsOnMap(stops, selectedStops, onlySelectedStops, activeInfoStopId);
 
     const mapRef = useRef<google.maps.Map | null>(null);
 
@@ -784,76 +842,46 @@ function GoogleStopMap({ stops, selectedStops, onStopSelect, onCreateStop, class
                 mapRef.current?.panTo({ lat, lng });
                 mapRef.current?.setZoom(15);
 
-                onCreateStop({
-                    name: (place.displayName || result.display_name).split(',')[0].trim(),
-                    address: place.formattedAddress || result.display_name,
-                    latitude: lat,
-                    longitude: lng,
-                });
+                // Show it for the user to check; it's added only when they confirm
+                setActiveInfoStopId(null);
+                preview({ lat, lng }, (place.displayName || result.display_name).split(',')[0].trim(), place.formattedAddress || result.display_name);
             } catch (error) {
                 console.error('Place Details request failed:', error);
             }
         },
-        [isLoaded, onCreateStop],
+        [isLoaded, preview],
     );
 
     const handleMapClick = useCallback(
         (e: google.maps.MapMouseEvent) => {
-            if (isCreatingStop && e.latLng) {
-                const lat = e.latLng.lat();
-                const lng = e.latLng.lng();
-                setNewStopPosition({ lat, lng });
-                setNewStopAddress(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
+            if (e.latLng) {
+                moveTo({ lat: e.latLng.lat(), lng: e.latLng.lng() });
             }
         },
-        [isCreatingStop],
+        [moveTo],
     );
 
-    const handleCreateStop = () => {
-        if (newStopPosition && newStopName.trim()) {
-            onCreateStop({
-                name: newStopName.trim(),
-                address: newStopAddress.trim() || `${newStopPosition.lat.toFixed(6)}, ${newStopPosition.lng.toFixed(6)}`,
-                latitude: newStopPosition.lat,
-                longitude: newStopPosition.lng,
-            });
-
-            setIsCreatingStop(false);
-            setNewStopPosition(null);
-            setNewStopName('');
-            setNewStopAddress('');
-        }
-    };
-
-    const handleCancelCreation = () => {
-        setIsCreatingStop(false);
-        setNewStopPosition(null);
-        setNewStopName('');
-        setNewStopAddress('');
-    };
-
+    // Centre a saved stop and open its info window; its select button (selectLabel) picks it
     const handleSelectStop = (stop: Stop) => {
-        if (stop.latitude !== null && stop.longitude !== null) {
-            mapRef.current?.panTo({ lat: stop.latitude, lng: stop.longitude });
-            mapRef.current?.setZoom(15);
+        if (stop.latitude === null || stop.longitude === null) {
+            onStopSelect(stop); // nowhere to show it on the map
+            return;
         }
-        onStopSelect(stop);
+
+        draft.reset();
+        mapRef.current?.panTo({ lat: stop.latitude, lng: stop.longitude });
+        mapRef.current?.setZoom(15);
+        setActiveInfoStopId(stop.id);
     };
 
     const getMapCenter = (): google.maps.LatLngLiteral => {
-        const validStops = stops.filter((stop) => stop.latitude !== null && stop.longitude !== null);
-        if (validStops.length === 0) {
-            return { lat: MAP_DEFAULT_CENTER[0], lng: MAP_DEFAULT_CENTER[1] };
-        }
-
-        const avgLat = validStops.reduce((sum, stop) => sum + (stop.latitude || 0), 0) / validStops.length;
-        const avgLng = validStops.reduce((sum, stop) => sum + (stop.longitude || 0), 0) / validStops.length;
-        return { lat: avgLat, lng: avgLng };
+        const [lat, lng] = centreOf(visibleStops);
+        return { lat, lng };
     };
 
     return (
         <div className={`space-y-4 ${className}`}>
-            <MapControls isCreatingStop={isCreatingStop} onToggleCreate={() => setIsCreatingStop(!isCreatingStop)} onLocate={getCurrentLocation} />
+            <MapControls isCreatingStop={isCreatingStop} onToggleCreate={draft.toggle} onLocate={getCurrentLocation} />
 
             <LocationSearch
                 stops={stops}
@@ -863,17 +891,7 @@ function GoogleStopMap({ stops, selectedStops, onStopSelect, onCreateStop, class
                 onSelectGeocodingResult={handleSelectGeocodingResult}
             />
 
-            {isCreatingStop && (
-                <CreateStopForm
-                    newStopPosition={newStopPosition}
-                    newStopName={newStopName}
-                    newStopAddress={newStopAddress}
-                    onNameChange={setNewStopName}
-                    onAddressChange={setNewStopAddress}
-                    onCreate={handleCreateStop}
-                    onCancel={handleCancelCreation}
-                />
-            )}
+            {isCreatingStop && <CreateStopForm draft={draft} />}
 
             <div className="h-96 overflow-hidden rounded-lg border">
                 {loadError && (
@@ -897,43 +915,36 @@ function GoogleStopMap({ stops, selectedStops, onStopSelect, onCreateStop, class
                         onClick={handleMapClick}
                         onLoad={handleMapLoad}
                     >
-                        {stops
-                            .filter((stop) => stop.latitude !== null && stop.longitude !== null)
-                            .map((stop) => (
-                                <GMarker
-                                    key={stop.id}
-                                    position={{ lat: stop.latitude!, lng: stop.longitude! }}
-                                    onClick={() => {
-                                        if (isCreatingStop) {
-                                            return;
-                                        }
-                                        setActiveInfoStopId(stop.id);
-                                    }}
-                                >
-                                    {activeInfoStopId === stop.id && (
-                                        <InfoWindow onCloseClick={() => setActiveInfoStopId(null)}>
-                                            <div className="p-2">
-                                                <h3 className="font-semibold">{stop.name}</h3>
-                                                <p className="text-sm text-gray-600">{stop.address}</p>
-                                                {isStopSelectedIn(selectedStops, stop.id) && (
-                                                    <Badge variant="secondary" className="mt-2">
-                                                        Order: {getStopOrderIn(selectedStops, stop.id)}
-                                                    </Badge>
-                                                )}
-                                                {!isStopSelectedIn(selectedStops, stop.id) && (
-                                                    <Button size="sm" className="mt-2 w-full" onClick={() => onStopSelect(stop)}>
-                                                        Add to Route
-                                                    </Button>
-                                                )}
-                                            </div>
-                                        </InfoWindow>
-                                    )}
-                                </GMarker>
-                            ))}
-
-                        {newStopPosition && (
+                        {visibleStops.map((stop) => (
                             <GMarker
-                                position={{ lat: newStopPosition.lat, lng: newStopPosition.lng }}
+                                key={stop.id}
+                                position={{ lat: stop.latitude!, lng: stop.longitude! }}
+                                onClick={() => setActiveInfoStopId(stop.id)}
+                            >
+                                {activeInfoStopId === stop.id && (
+                                    <InfoWindow onCloseClick={() => setActiveInfoStopId(null)}>
+                                        <div className="p-2">
+                                            <h3 className="font-semibold">{stop.name}</h3>
+                                            <p className="text-sm text-gray-600">{stop.address}</p>
+                                            {isStopSelectedIn(selectedStops, stop.id) && (
+                                                <Badge variant="secondary" className="mt-2">
+                                                    Order: {getStopOrderIn(selectedStops, stop.id)}
+                                                </Badge>
+                                            )}
+                                            {!isStopSelectedIn(selectedStops, stop.id) && (
+                                                <Button type="button" size="sm" className="mt-2 w-full" onClick={() => onStopSelect(stop)}>
+                                                    {selectLabel}
+                                                </Button>
+                                            )}
+                                        </div>
+                                    </InfoWindow>
+                                )}
+                            </GMarker>
+                        ))}
+
+                        {draft.position && (
+                            <GMarker
+                                position={{ lat: draft.position.lat, lng: draft.position.lng }}
                                 icon={{
                                     url: NEW_STOP_ICON_URL,
                                     scaledSize: new google.maps.Size(25, 41),

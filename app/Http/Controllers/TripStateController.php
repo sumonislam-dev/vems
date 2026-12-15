@@ -46,6 +46,21 @@ class TripStateController extends Controller implements HasMiddleware
     }
 
     /**
+     * Boarded passengers get off when the trip completes, so the next trip
+     * boards them fresh when it starts.
+     */
+    private function dropBoardedPassengers(Trip $trip, ?int $actorId): void
+    {
+        $trip->passengers()
+            ->where('status', 'boarded')
+            ->get()
+            ->each(fn ($passenger) => $passenger->markAsDropped([
+                'source' => 'trip_complete',
+                'actor_user_id' => $actorId,
+            ]));
+    }
+
+    /**
      * Approve a trip
      */
     public function approve(Request $request, Trip $trip, TripNotifier $notifier)
@@ -157,7 +172,23 @@ class TripStateController extends Controller implements HasMiddleware
                 'odometer_start.min' => "The reading can't be below this vehicle's last recorded reading (".number_format($lastReading).' km).',
             ]);
 
-            $trip->startTrip($validated['odometer_start'] ?? null);
+            // A vehicle runs one trip at a time. Lock its row so two starts
+            // sent together can't both find it free.
+            $busyWith = DB::transaction(function () use ($trip, $validated) {
+                DB::table('vehicles')->where('id', $trip->vehicle_id)->lockForUpdate()->first();
+
+                if ($busyWith = $trip->vehicleBusyWith()) {
+                    return $busyWith;
+                }
+
+                $trip->startTrip($validated['odometer_start'] ?? null);
+
+                return null;
+            });
+
+            if ($busyWith) {
+                return back()->with('error', "This vehicle is still on trip {$busyWith->trip_number}, which is in progress. Complete or cancel it before starting this trip.");
+            }
 
             return back()->with('success', 'Trip started successfully!');
         } catch (ValidationException $e) {
@@ -196,6 +227,7 @@ class TripStateController extends Controller implements HasMiddleware
                 'odometer_end.max' => 'That is more than '.number_format(self::MAX_TRIP_KM).' km for one trip. Please check the reading.',
             ]);
 
+            $this->dropBoardedPassengers($trip, $request->user()?->id);
             $trip->completeTrip($validated);
 
             return back()->with('success', 'Trip completed successfully!');

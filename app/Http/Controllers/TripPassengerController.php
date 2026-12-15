@@ -16,7 +16,9 @@ class TripPassengerController extends Controller implements HasMiddleware
     public static function middleware(): array
     {
         return [
-            new Middleware('permission:capture-passenger-attendance', only: ['checkIn', 'checkOut', 'markNoShow']),
+            // Passengers may check themselves in/out (authorizeCheckInOut()); no-show stays staff-only
+            new Middleware('permission:capture-passenger-attendance|capture-own-trip-attendance', only: ['checkIn', 'checkOut']),
+            new Middleware('permission:capture-passenger-attendance', only: ['markNoShow']),
             new Middleware('permission:correct-passenger-attendance', only: ['correctEvent']),
         ];
     }
@@ -26,9 +28,14 @@ class TripPassengerController extends Controller implements HasMiddleware
      */
     public function checkIn(Request $request, Trip $trip, TripPassenger $tripPassenger)
     {
-        $this->authorizeAttendanceAction($request->user(), $trip);
+        $this->authorizeCheckInOut($request->user(), $trip, $tripPassenger);
         $this->ensurePassengerBelongsToTrip($trip, $tripPassenger);
         $this->ensureTripAcceptsAttendance($trip);
+
+        // Attendance is recorded from the trip: check-in opens only when it has started
+        if ($trip->status !== TripStatus::InProgress->value) {
+            return back()->with('error', 'Check-in opens when the trip starts.');
+        }
 
         if (! in_array($tripPassenger->status, ['pending', 'no_show'])) {
             return back()->with('error', 'Passenger has already checked in.');
@@ -37,8 +44,8 @@ class TripPassengerController extends Controller implements HasMiddleware
         $validated = $request->validate([
             'event_time' => 'nullable|date',
             'stop_id' => 'nullable|exists:stops,id',
-            'latitude' => 'nullable|numeric|between:-90,90',
-            'longitude' => 'nullable|numeric|between:-180,180',
+            'latitude' => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
             'gps_accuracy_meters' => 'nullable|numeric|min:0',
             'area_name' => 'nullable|string|max:255',
             'device_id' => 'nullable|string|max:255',
@@ -55,7 +62,7 @@ class TripPassengerController extends Controller implements HasMiddleware
      */
     public function checkOut(Request $request, Trip $trip, TripPassenger $tripPassenger)
     {
-        $this->authorizeAttendanceAction($request->user(), $trip);
+        $this->authorizeCheckInOut($request->user(), $trip, $tripPassenger);
         $this->ensurePassengerBelongsToTrip($trip, $tripPassenger);
         $this->ensureTripAcceptsAttendance($trip);
 
@@ -66,8 +73,8 @@ class TripPassengerController extends Controller implements HasMiddleware
         $validated = $request->validate([
             'event_time' => 'nullable|date',
             'stop_id' => 'nullable|exists:stops,id',
-            'latitude' => 'nullable|numeric|between:-90,90',
-            'longitude' => 'nullable|numeric|between:-180,180',
+            'latitude' => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
             'gps_accuracy_meters' => 'nullable|numeric|min:0',
             'area_name' => 'nullable|string|max:255',
             'device_id' => 'nullable|string|max:255',
@@ -175,6 +182,25 @@ class TripPassengerController extends Controller implements HasMiddleware
         $isAssignedDriver = $trip->vehicle && $trip->vehicle->driver_id === $user->id;
 
         abort_unless($user->can('edit-trips') || $isAssignedDriver, 403);
+    }
+
+    /**
+     * Check-in/out by staff (authorizeAttendanceAction()), or a passenger
+     * checking in/out their own row. Self-service only while the trip is in
+     * progress, so it can't be used to mark a trip that hasn't started.
+     */
+    protected function authorizeCheckInOut(User $user, Trip $trip, TripPassenger $tripPassenger): void
+    {
+        $isSelf = (int) $tripPassenger->user_id === (int) $user->id;
+        $canManageTrip = $user->can('edit-trips') || ($trip->vehicle && $trip->vehicle->driver_id === $user->id);
+
+        if ($isSelf && ! $canManageTrip && $user->can('capture-own-trip-attendance')) {
+            abort_unless($trip->status === TripStatus::InProgress->value, 403);
+
+            return;
+        }
+
+        $this->authorizeAttendanceAction($user, $trip);
     }
 
     /**

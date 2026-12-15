@@ -26,6 +26,8 @@ class UpdateZoneRequest extends FormRequest
             'name' => ['required', 'string', 'max:255', Rule::unique('zones')->ignore($zoneId)],
             'code' => ['required', 'string', 'max:10', Rule::unique('zones')->ignore($zoneId)],
             'is_active' => ['required', 'boolean'],
+            'nits_user_name' => ['nullable', 'string', 'max:100'],
+            'nits_api_url' => ['nullable', 'url:https', 'max:255'],
         ];
     }
 

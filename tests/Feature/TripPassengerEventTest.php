@@ -151,7 +151,7 @@ it('captures passenger check-in through the trip attendance endpoint', function 
         'scheduled_date' => '2026-05-03',
         'scheduled_start_time' => '08:00:00',
         'scheduled_end_time' => '09:00:00',
-        'status' => 'pending',
+        'status' => 'in_progress',
     ]);
 
     $tripPassenger = TripPassenger::create([
@@ -387,7 +387,7 @@ it('allows access to check-in endpoint for users with capture-passenger-attendan
         'scheduled_date' => '2026-05-03',
         'scheduled_start_time' => '08:00:00',
         'scheduled_end_time' => '09:00:00',
-        'status' => 'pending',
+        'status' => 'in_progress',
     ]);
 
     $tripPassenger = TripPassenger::create([

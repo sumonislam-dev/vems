@@ -1,5 +1,6 @@
 import { AttendanceStatusCard } from '@/components/attendance-status-card';
 import { MyComplaintsCard, type MyComplaintsCardProps } from '@/components/my-complaints-card';
+import { TripLastPositionButton } from '@/components/trip-last-position-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -43,13 +44,13 @@ const tripStatusColor = (status: string) => {
     }
 };
 
-export function EmployeeDashboard({ attendanceStatus, factories, myTrips, myComplaints }: EmployeeDashboardProps) {
+export function EmployeeDashboard({ attendanceStatus, myTrips, myComplaints }: EmployeeDashboardProps) {
     const { auth } = usePage<SharedData>().props;
     const permissions = auth.permissions ?? [];
 
     return (
         <div className="space-y-6 p-6">
-            {attendanceStatus && <AttendanceStatusCard status={attendanceStatus} factories={factories} />}
+            {attendanceStatus && <AttendanceStatusCard status={attendanceStatus} />}
 
             <div>
                 <h1 className="text-3xl font-bold text-foreground">My Dashboard</h1>
@@ -110,19 +111,24 @@ export function EmployeeDashboard({ attendanceStatus, factories, myTrips, myComp
                         {myTrips.upcoming.length > 0 ? (
                             <div className="space-y-2">
                                 {myTrips.upcoming.map((trip) => (
-                                    <Link
+                                    <div
                                         key={trip.id}
-                                        href={route('trips.show', trip.id)}
-                                        className="flex items-center justify-between rounded-lg border p-3 transition-shadow hover:shadow-sm"
+                                        className="flex items-center gap-2 rounded-lg border p-3 transition-shadow hover:shadow-sm"
                                     >
-                                        <div>
-                                            <p className="text-sm font-medium text-foreground">{trip.trip_number}</p>
-                                            <p className="text-xs text-muted-foreground">
-                                                {trip.scheduled_date} • {trip.schedule_type}
-                                            </p>
-                                        </div>
-                                        <Badge className={tripStatusColor(trip.status)}>{trip.status.replace('_', ' ')}</Badge>
-                                    </Link>
+                                        <Link
+                                            href={route('trips.show', trip.id)}
+                                            className="flex min-w-0 flex-1 items-center justify-between gap-3"
+                                        >
+                                            <div>
+                                                <p className="text-sm font-medium text-foreground">{trip.trip_number}</p>
+                                                <p className="text-xs text-muted-foreground">
+                                                    {trip.scheduled_date} • {trip.schedule_type}
+                                                </p>
+                                            </div>
+                                            <Badge className={tripStatusColor(trip.status)}>{trip.status.replace('_', ' ')}</Badge>
+                                        </Link>
+                                        <TripLastPositionButton tripId={trip.id} />
+                                    </div>
                                 ))}
                             </div>
                         ) : (

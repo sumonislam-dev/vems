@@ -5,6 +5,7 @@ import { TripAssignVehicleDialog, type AssignableVehicleOption } from '@/compone
 import { AttendanceHistoryCard } from '@/components/trip-attendance-history';
 import { AttendanceTripPassenger, PassengerAttendanceCard } from '@/components/trip-passenger-attendance-card';
 import { TripRejectDialog } from '@/components/trip-reject-dialog';
+import { TripVehicleLocationCard } from '@/components/trip-vehicle-location-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -27,8 +28,9 @@ import {
     TripVehicleAssignment,
     User as UserType,
 } from '@/types';
-import { Head, router, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
+    AlertTriangle,
     Ban,
     Building2,
     Calendar,
@@ -254,6 +256,8 @@ type ShowTripProps = {
     /** approve-trips, or a department head deciding on their own department's trip */
     canApprove?: boolean;
     canReject?: boolean;
+    /** Another trip still in progress on this vehicle; Start is blocked until it ends */
+    vehicleBusyWith?: { id: number; trip_number: string } | null;
 };
 
 const formatAuditAction = (action: string) => action.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
@@ -270,6 +274,7 @@ export default function ShowTrip({
     availableVehicles = [],
     canApprove = false,
     canReject = false,
+    vehicleBusyWith = null,
 }: ShowTripProps) {
     const pageProps = usePage().props as unknown as { auth?: { user?: { id?: number } } };
     const currentUserId = pageProps.auth?.user?.id;
@@ -719,6 +724,8 @@ export default function ShowTrip({
                             </CardContent>
                         </Card>
 
+                        {trip.vehicle_id && can('track-trip-vehicle') && <TripVehicleLocationCard tripId={trip.id} />}
+
                         {passengers.length > 0 && (
                             <PassengerAttendanceCard
                                 passengers={passengers}
@@ -781,22 +788,30 @@ export default function ShowTrip({
                             </Card>
                         )}
 
-                        {trip.logistics && trip.logistics.length > 0 && (
+                        {((trip.logistics?.length ?? 0) > 0 || trip.logistics_details) && (
                             <Card>
                                 <CardHeader>
                                     <CardTitle className="flex items-center gap-2">
                                         <Building2 className="h-5 w-5" />
-                                        Logistics ({trip.logistics.length})
+                                        Logistics{trip.logistics?.length ? ` (${trip.logistics.length})` : ''}
                                     </CardTitle>
                                 </CardHeader>
-                                <CardContent>
-                                    <div className="flex flex-wrap gap-2">
-                                        {trip.logistics.map((log) => (
-                                            <Badge key={log.id} variant="secondary">
-                                                {log.name}
-                                            </Badge>
-                                        ))}
-                                    </div>
+                                <CardContent className="space-y-3">
+                                    {trip.logistics && trip.logistics.length > 0 && (
+                                        <div className="flex flex-wrap gap-2">
+                                            {trip.logistics.map((log) => (
+                                                <Badge key={log.id} variant="secondary">
+                                                    {log.name}
+                                                </Badge>
+                                            ))}
+                                        </div>
+                                    )}
+                                    {trip.logistics_details && (
+                                        <div>
+                                            <p className="text-xs font-medium text-muted-foreground">Details</p>
+                                            <p className="text-sm whitespace-pre-line">{trip.logistics_details}</p>
+                                        </div>
+                                    )}
                                 </CardContent>
                             </Card>
                         )}
@@ -895,7 +910,20 @@ export default function ShowTrip({
                                     )}
                                     {showReject && <TripRejectDialog tripId={trip.id} />}
 
-                                    {showStart && (
+                                    {showStart && vehicleBusyWith && (
+                                        <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                                            <p>
+                                                This vehicle is still on trip{' '}
+                                                <Link href={route('trips.show', vehicleBusyWith.id)} className="font-medium underline">
+                                                    {vehicleBusyWith.trip_number}
+                                                </Link>
+                                                , which is in progress. Complete or cancel it before starting this trip.
+                                            </p>
+                                        </div>
+                                    )}
+
+                                    {showStart && !vehicleBusyWith && (
                                         <Button
                                             className="w-full bg-green-600 hover:bg-green-700"
                                             onClick={openStartTripDialog}

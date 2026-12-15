@@ -95,6 +95,7 @@ export default function EditTrip({ trip, vehicles, routes, departments, employee
         })),
         factory_ids: (trip.factories ?? []).map((f) => f.id.toString()),
         logistics_ids: (trip.logistics ?? []).map((l) => l.id.toString()),
+        logistics_details: trip.logistics_details || '',
         department_slots: ((trip.departments ?? []) as TripDepartmentWithHeadcount[]).map((d) => ({
             department_id: d.id.toString(),
             count: d.pivot?.count || 1,

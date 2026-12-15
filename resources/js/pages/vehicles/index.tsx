@@ -158,6 +158,62 @@ export default function VehiclesIndex({ vehicles, filterOptions, stats, queryPar
     };
     const columns: DataTableColumn<Vehicle>[] = [
         {
+            key: 'registration_number',
+            label: 'Vehicle No.',
+            sortable: true,
+            render: (value, row) => (
+                <div className="flex flex-col items-start gap-1">
+                    <span className="font-mono text-sm">{value}</span>
+                    {row.is_placeholder && (
+                        <Badge
+                            variant="outline"
+                            className="border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300"
+                        >
+                            Details pending
+                        </Badge>
+                    )}
+                </div>
+            ),
+        },
+        {
+            key: 'driver',
+            label: 'Driver Name',
+            sortable: true,
+            render: (value, vehicle) => {
+                const driver = vehicle.driver;
+
+                if (!driver) {
+                    return <span className="text-muted-foreground">N/A</span>;
+                }
+
+                return (
+                    <div className="flex flex-col">
+                        <span className="text-sm font-medium">{driver.name}</span>
+                        {(driver.official_phone || driver.personal_phone) && (
+                            <span className="text-xs text-muted-foreground">{driver.official_phone || driver.personal_phone}</span>
+                        )}
+                    </div>
+                );
+            },
+        },
+        {
+            key: 'vendor',
+            label: 'Service Provider',
+            sortable: true,
+            render: (value) => {
+                // Handle both the vendor object and the legacy vendor string
+                const vendorName =
+                    typeof value === 'object' && value !== null && 'name' in value ? value.name : typeof value === 'string' ? value : null;
+
+                return <span className="text-muted-foreground">{vendorName || 'N/A'}</span>;
+            },
+        },
+        {
+            key: 'zone',
+            label: 'Zone',
+            render: (_, vehicle) => <span className="text-muted-foreground">{vehicle.zone?.name || 'N/A'}</span>,
+        },
+        {
             key: 'brand',
             label: 'Brand',
             sortable: true,
@@ -200,69 +256,15 @@ export default function VehiclesIndex({ vehicles, filterOptions, stats, queryPar
             ),
         },
         {
-            key: 'registration_number',
-            label: 'Registration',
-            sortable: true,
-            render: (value, row) => (
-                <div className="flex flex-col items-start gap-1">
-                    <span className="font-mono text-sm">{value}</span>
-                    {row.is_placeholder && (
-                        <Badge
-                            variant="outline"
-                            className="border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300"
-                        >
-                            Details pending
-                        </Badge>
-                    )}
-                </div>
-            ),
-        },
-        {
             key: 'tracker_device_number',
             label: 'GPS Tracker',
             sortable: true,
             render: (value) => (value ? <span className="font-mono text-sm">{value}</span> : <span className="text-muted-foreground">None</span>),
         },
         {
-            key: 'vendor',
-            label: 'Vendor',
-            sortable: true,
-            render: (value) => {
-                // Handle both the vendor object and the legacy vendor string
-                const vendorName =
-                    typeof value === 'object' && value !== null && 'name' in value ? value.name : typeof value === 'string' ? value : null;
-
-                return <span className="text-muted-foreground">{vendorName || 'N/A'}</span>;
-            },
-        },
-        {
-            key: 'zone',
-            label: 'Zone',
-            render: (_, vehicle) => <span className="text-muted-foreground">{vehicle.zone?.name || 'N/A'}</span>,
-        },
-        {
             key: 'default_route',
             label: 'Pick & Drop Route',
             render: (_, vehicle) => <span className="text-muted-foreground">{vehicle.default_route?.name || '-'}</span>,
-        },
-        {
-            key: 'driver',
-            label: 'Driver',
-            sortable: true,
-            render: (value, vehicle) => {
-                const driver = vehicle.driver;
-
-                if (!driver) {
-                    return <span className="text-muted-foreground">N/A</span>;
-                }
-
-                return (
-                    <div className="flex flex-col">
-                        <span className="text-sm font-medium">{driver.name}</span>
-                        <span className="text-xs text-muted-foreground">{driver.official_phone || driver.email}</span>
-                    </div>
-                );
-            },
         },
         {
             key: 'is_active',

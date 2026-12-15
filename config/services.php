@@ -35,6 +35,34 @@ return [
         ],
     ],
 
+    /*
+    | NITS GPS tracker vendor API (docs/MOBILE_APP_PLAN.md §4A.13). Polled by
+    | vems:poll-vehicle-locations. The record field names are unknown until
+    | the vendor confirms them; set the NITS_FIELD_* variables once known.
+    | Leaving user_name empty disables polling.
+    */
+    'nits' => [
+        'base_url' => env('NITS_BASE_URL', 'https://atom.nits.com.bd:8080/ntrack/nits_api/rscbd.php'),
+        'user_name' => env('NITS_USER_NAME'),
+        'timeout' => (int) env('NITS_TIMEOUT', 10),
+        // Timezone the vendor uses for date/s_time/e_time and record timestamps
+        'timezone' => env('NITS_TIMEZONE', 'Asia/Dhaka'),
+        // Dot path to the list of records in the response; null = top-level JSON list
+        // Confirmed from a live response: records are under device_details
+        'records_key' => env('NITS_RECORDS_KEY', 'device_details'),
+        // Confirmed from a live response: date, time, lat and lng; no speed or heading
+        'fields' => [
+            'latitude' => env('NITS_FIELD_LATITUDE', 'lat'),
+            'longitude' => env('NITS_FIELD_LONGITUDE', 'lng'),
+            'date' => env('NITS_FIELD_DATE', 'date'),
+            'time' => env('NITS_FIELD_TIME', 'time'),
+            'speed' => env('NITS_FIELD_SPEED'),
+            'heading' => env('NITS_FIELD_HEADING'),
+            // kmh or knots
+            'speed_unit' => env('NITS_SPEED_UNIT', 'kmh'),
+        ],
+    ],
+
     'nominatim' => [
         'base_url' => env('NOMINATIM_BASE_URL', 'https://nominatim.openstreetmap.org'),
         // Nominatim's usage policy requires a User-Agent that identifies the

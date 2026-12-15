@@ -336,10 +336,12 @@ class TripController extends Controller implements HasMiddleware
             $query->where('vehicle_id', $request->vehicle_id);
         }
 
-        // Apply sorting
-        $sortColumn = $request->get('sort', 'scheduled_date');
-        $sortDirection = $request->get('direction', 'desc') === 'asc' ? 'asc' : 'desc';
-        $query->orderBy($sortColumn, $sortDirection);
+        // A column the user sorts by, otherwise in progress → upcoming → completed
+        if (! empty($validated['sort'])) {
+            $query->orderBy($validated['sort'], ($validated['direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc');
+        } else {
+            $query->listOrder();
+        }
 
         // Paginate
         $trips = $query->paginate($request->get('per_page', 15))
@@ -549,6 +551,8 @@ class TripController extends Controller implements HasMiddleware
             Log::error('Failed to create trip.', ['error' => $e->getMessage(), 'user_id' => auth()->id()]);
 
             return back()
+                // Flash too: the form shows its error at the bottom, out of view after the redirect
+                ->with('error', 'Something went wrong while creating the trip. Please try again.')
                 ->withErrors(['error' => 'Something went wrong while creating the trip. Please try again.'])
                 ->withInput();
         }
@@ -655,6 +659,8 @@ class TripController extends Controller implements HasMiddleware
             Log::error('Failed to create recurring trips.', ['error' => $e->getMessage(), 'user_id' => auth()->id()]);
 
             return back()
+                // Flash too: the form shows its error at the bottom, out of view after the redirect
+                ->with('error', 'Something went wrong while creating the recurring trips. Please try again.')
                 ->withErrors(['error' => 'Something went wrong while creating the recurring trips. Please try again.'])
                 ->withInput();
         }
@@ -723,6 +729,10 @@ class TripController extends Controller implements HasMiddleware
             'availableVehicles' => $availableVehicles,
             'canApprove' => auth()->user()->canApproveTrip($trip),
             'canReject' => auth()->user()->canRejectTrip($trip),
+            // The trip holding this vehicle, which blocks Start until it ends
+            'vehicleBusyWith' => $trip->canTransitionTo(TripStatus::InProgress)
+                ? $trip->vehicleBusyWith()?->only(['id', 'trip_number'])
+                : null,
         ]);
     }
 
@@ -894,6 +904,8 @@ class TripController extends Controller implements HasMiddleware
             Log::error('Failed to update trip.', ['error' => $e->getMessage(), 'trip_id' => $trip->id, 'user_id' => auth()->id()]);
 
             return back()
+                // Flash too: the form shows its error at the bottom, out of view after the redirect
+                ->with('error', 'Something went wrong while updating the trip. Please try again.')
                 ->withErrors(['error' => 'Something went wrong while updating the trip. Please try again.'])
                 ->withInput();
         }

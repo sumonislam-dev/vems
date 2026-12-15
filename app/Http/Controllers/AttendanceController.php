@@ -11,6 +11,7 @@ use App\Models\Factory;
 use App\Models\TripPassenger;
 use App\Models\User;
 use App\Services\LocationResolver;
+use App\Services\TodayTripRows;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -53,57 +54,20 @@ class AttendanceController extends Controller implements HasMiddleware
         return Inertia::render('attendance/index', [
             'attendanceMode' => $user->attendanceMode(),
             'today' => $record ? $this->presentRecord($record) : null,
+            'trips' => TodayTripRows::for($user),
             'history' => $history->map(fn (AttendanceRecord $r) => $this->presentRecord($r)),
             'factories' => Factory::select('id', 'name')->orderBy('name')->get(),
         ]);
     }
 
     /**
-     * §3.1: one Check In action. Fans out to trip_passenger_events when a
-     * pending or already-boarded trip pickup applies today; attendance-only
-     * otherwise.
+     * The day is no longer opened from the office. It opens when the employee
+     * checks in on a counted trip (training, inspection, complaints, incident
+     * inspection) — see TripDayAttendance and TripPassengerController::checkIn().
      */
     public function checkIn(Request $request)
     {
-        $user = $request->user();
-        $validated = $request->validate([
-            'latitude' => 'nullable|numeric|between:-90,90',
-            'longitude' => 'nullable|numeric|between:-180,180',
-            'gps_accuracy_meters' => 'nullable|numeric|min:0',
-            'device_id' => 'nullable|string|max:255',
-            'idempotency_key' => 'nullable|string|max:255',
-        ]);
-
-        $record = $this->todaysRecord($user, createIfMissing: true);
-
-        if (in_array($record->status, ['checked_in', 'on_break'], true)) {
-            return back()->with('error', 'You are already checked in today.');
-        }
-
-        $tripEvent = $this->resolveTripFanOut($user, $validated, 'check_in');
-
-        try {
-            $event = $record->checkIn(array_merge($validated, [
-                'ip_address' => $request->ip(),
-                'source' => 'self_service',
-                'actor_user_id' => $user->id,
-                'related_trip_passenger_event_id' => $tripEvent?->id,
-            ]));
-        } catch (\RuntimeException $e) {
-            return back()->with('error', $e->getMessage());
-        }
-
-        $this->attachResolvedLocation($event);
-        $this->flagIfOutsideGeofence($record, $event);
-
-        if ($tripEvent) {
-            $record->update([
-                'used_transport' => true,
-                'trip_passenger_event_id' => $tripEvent->id,
-            ]);
-        }
-
-        return back()->with('success', 'Checked in successfully.');
+        return back()->with('error', 'Attendance counts from your trip. Check in on a started training, inspection, complaints or incident inspection trip.');
     }
 
     /**
@@ -114,8 +78,8 @@ class AttendanceController extends Controller implements HasMiddleware
     {
         $user = $request->user();
         $validated = $request->validate([
-            'latitude' => 'nullable|numeric|between:-90,90',
-            'longitude' => 'nullable|numeric|between:-180,180',
+            'latitude' => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
             'gps_accuracy_meters' => 'nullable|numeric|min:0',
             'device_id' => 'nullable|string|max:255',
             'idempotency_key' => 'nullable|string|max:255',
@@ -152,8 +116,8 @@ class AttendanceController extends Controller implements HasMiddleware
     {
         $user = $request->user();
         $validated = $request->validate([
-            'latitude' => 'nullable|numeric|between:-90,90',
-            'longitude' => 'nullable|numeric|between:-180,180',
+            'latitude' => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
             'idempotency_key' => 'nullable|string|max:255',
         ]);
 
@@ -182,8 +146,8 @@ class AttendanceController extends Controller implements HasMiddleware
     {
         $user = $request->user();
         $validated = $request->validate([
-            'latitude' => 'nullable|numeric|between:-90,90',
-            'longitude' => 'nullable|numeric|between:-180,180',
+            'latitude' => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
             'idempotency_key' => 'nullable|string|max:255',
         ]);
 
@@ -458,40 +422,45 @@ class AttendanceController extends Controller implements HasMiddleware
             ? ['pending', 'no_show', 'boarded']
             : ['boarded', 'completed'];
 
-        $tripPassenger = TripPassenger::where('user_id', $user->id)
+        // One day check-in/out covers every trip running right now, not just one
+        $tripPassengers = TripPassenger::where('user_id', $user->id)
             ->whereIn('status', $statuses)
             ->whereHas('trip', fn ($q) => $q->where('status', TripStatus::InProgress->value))
-            ->latest('id')
-            ->first();
-
-        if (! $tripPassenger) {
-            return null;
-        }
+            ->orderBy('id')
+            ->get();
 
         $pendingStatuses = $direction === 'check_in' ? ['pending', 'no_show'] : ['boarded'];
+        $firstEvent = null;
 
-        if (in_array($tripPassenger->status, $pendingStatuses, true)) {
-            $eventAttributes = [
-                'latitude' => $gpsAttributes['latitude'] ?? null,
-                'longitude' => $gpsAttributes['longitude'] ?? null,
-                'gps_accuracy_meters' => $gpsAttributes['gps_accuracy_meters'] ?? null,
-                'device_id' => $gpsAttributes['device_id'] ?? null,
-                'source' => 'attendance_self_service',
-                'actor_user_id' => $user->id,
-            ];
+        foreach ($tripPassengers as $tripPassenger) {
+            if (in_array($tripPassenger->status, $pendingStatuses, true)) {
+                $eventAttributes = [
+                    'latitude' => $gpsAttributes['latitude'] ?? null,
+                    'longitude' => $gpsAttributes['longitude'] ?? null,
+                    'gps_accuracy_meters' => $gpsAttributes['gps_accuracy_meters'] ?? null,
+                    'device_id' => $gpsAttributes['device_id'] ?? null,
+                    'source' => 'attendance_self_service',
+                    'actor_user_id' => $user->id,
+                ];
 
-            return $direction === 'check_in'
-                ? $tripPassenger->markAsBoarded($eventAttributes)
-                : $tripPassenger->markAsDropped($eventAttributes);
+                // The office check-in/out is already recording the day, so don't let the trip sync record it again
+                $event = $direction === 'check_in'
+                    ? $tripPassenger->markAsBoarded($eventAttributes, openDay: false)
+                    : $tripPassenger->markAsDropped($eventAttributes, closeDay: false);
+            } else {
+                // Already recorded by someone else (e.g. a driver) — link-only, no duplicate write.
+                $event = $tripPassenger->passengerEvents()
+                    ->where('is_valid', true)
+                    ->where('event_type', $direction)
+                    ->latest('event_time')
+                    ->latest('id')
+                    ->first();
+            }
+
+            $firstEvent ??= $event;
         }
 
-        // Already recorded by someone else (e.g. a driver) — link-only, no duplicate write.
-        return $tripPassenger->passengerEvents()
-            ->where('is_valid', true)
-            ->where('event_type', $direction)
-            ->latest('event_time')
-            ->latest('id')
-            ->first();
+        return $firstEvent;
     }
 
     protected function presentRecord(AttendanceRecord $record): array

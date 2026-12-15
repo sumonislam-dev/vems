@@ -48,6 +48,8 @@ export interface TripFormFields {
     notes: string;
     factory_ids: (string | number)[];
     logistics_ids: (string | number)[];
+    /** Free text beside the picked logistics: anything not on the list, details from the paper copy */
+    logistics_details: string;
     department_slots: DeptHeadcount[];
 }
 
@@ -76,6 +78,18 @@ const PRIORITIES = [
 const toOptions = (options?: TripOption[]) => options?.map((o) => ({ label: o.label, value: o.value.toString() })) ?? [];
 
 const driverName = (driver: TripVehicleOption['driver']) => (typeof driver === 'string' ? driver : (driver?.name ?? 'Unassigned'));
+
+/** Vehicle options for a SearchableSelect: each shows its driver underneath, so a vehicle can be found by driver too */
+export const vehicleSearchOptions = (vehicles?: TripVehicleOption[]) =>
+    vehicles?.map((v) => {
+        const driver = typeof v.driver === 'string' ? v.driver : v.driver?.name;
+
+        return {
+            label: v.label,
+            value: v.value.toString(),
+            description: driver && driver !== 'No driver assigned' ? `Driver: ${driver}` : 'No driver assigned',
+        };
+    }) ?? [];
 
 function FieldError({ message }: { message?: string }) {
     return message ? <p className="text-xs text-red-500">{message}</p> : null;
@@ -136,10 +150,21 @@ interface TripDetailsCardProps {
     departments: TripOption[];
     /** Only Logistics (assign-vehicles) picks the vehicle */
     canAssignVehicle: boolean;
+    /** The Description box; the create page leaves it out, edit keeps it for trips that have one */
+    showDescription?: boolean;
 }
 
 /** Vehicle, route, type, priority, department, locations, remarks */
-export function TripDetailsCard({ data, setData, errors, vehicles, routes, departments, canAssignVehicle }: TripDetailsCardProps) {
+export function TripDetailsCard({
+    data,
+    setData,
+    errors,
+    vehicles,
+    routes,
+    departments,
+    canAssignVehicle,
+    showDescription = true,
+}: TripDetailsCardProps) {
     const selectedVehicle = vehicles?.find((v) => v.value.toString() === data.vehicle_id);
 
     return (
@@ -157,8 +182,8 @@ export function TripDetailsCard({ data, setData, errors, vehicles, routes, depar
                                 name="vehicle_id"
                                 value={data.vehicle_id}
                                 onChange={(value) => setData('vehicle_id', value)}
-                                options={toOptions(vehicles)}
-                                placeholder="Search vehicle..."
+                                options={vehicleSearchOptions(vehicles)}
+                                placeholder="Search vehicle or driver..."
                                 error={errors.vehicle_id}
                             />
                             {selectedVehicle && (
@@ -254,7 +279,7 @@ export function TripDetailsCard({ data, setData, errors, vehicles, routes, depar
                 </div>
 
                 {/* Remarks | Description */}
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div className={`grid grid-cols-1 gap-3 ${showDescription ? 'md:grid-cols-2' : ''}`}>
                     <FormTextarea
                         label="Remarks"
                         name="remarks"
@@ -264,15 +289,17 @@ export function TripDetailsCard({ data, setData, errors, vehicles, routes, depar
                         rows={2}
                         error={errors.remarks}
                     />
-                    <FormTextarea
-                        label="Description"
-                        name="description"
-                        value={data.description}
-                        onChange={(value) => setData('description', value)}
-                        placeholder="Detailed description (optional)"
-                        rows={2}
-                        error={errors.description}
-                    />
+                    {showDescription && (
+                        <FormTextarea
+                            label="Description"
+                            name="description"
+                            value={data.description}
+                            onChange={(value) => setData('description', value)}
+                            placeholder="Detailed description (optional)"
+                            rows={2}
+                            error={errors.description}
+                        />
+                    )}
                 </div>
 
                 {/* Return Trip */}
@@ -305,6 +332,7 @@ function ChipPicker({
     emptyText,
     error,
     chipIcon,
+    children,
 }: {
     title: string;
     name: string;
@@ -316,6 +344,8 @@ function ChipPicker({
     emptyText: string;
     error?: string;
     chipIcon?: ReactNode;
+    /** Shown under the chips, e.g. a free-text field */
+    children?: ReactNode;
 }) {
     return (
         <Card>
@@ -366,6 +396,7 @@ function ChipPicker({
                     </div>
                 )}
                 <FieldError message={error} />
+                {children}
             </CardContent>
         </Card>
     );
@@ -507,7 +538,18 @@ export function TripLinksRow({ data, setData, errors, factories, departments, lo
                 placeholder="Select logistics..."
                 emptyText="No logistics selected."
                 error={errors.logistics_ids}
-            />
+            >
+                <FormTextarea
+                    label="Logistics details"
+                    name="logistics_details"
+                    value={data.logistics_details}
+                    onChange={(value) => setData('logistics_details', value)}
+                    placeholder="Anything not in the list, or details from the hard copy (optional)"
+                    rows={3}
+                    maxLength={5000}
+                    error={errors.logistics_details}
+                />
+            </ChipPicker>
         </div>
     );
 }

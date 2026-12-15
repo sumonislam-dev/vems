@@ -315,16 +315,6 @@ export default function TripsIndex({ trips, stats, filterOptions, queryParams }:
                 ),
             },
             {
-                key: 'trip_type',
-                label: 'Type',
-                render: (value) =>
-                    value && (
-                        <Badge variant="outline" className="text-xs font-medium capitalize">
-                            {value.replace('-', ' ')}
-                        </Badge>
-                    ),
-            },
-            {
                 key: 'description',
                 label: 'Details',
                 render: (value, row) => (
@@ -367,11 +357,6 @@ export default function TripsIndex({ trips, stats, filterOptions, queryParams }:
                     ),
             },
             {
-                key: 'zone',
-                label: 'Zone',
-                render: (_, row) => <span className="text-sm text-muted-foreground">{row.zone?.name ?? '-'}</span>,
-            },
-            {
                 key: 'driver_id',
                 label: 'Driver',
                 render: (_, row) =>
@@ -385,16 +370,36 @@ export default function TripsIndex({ trips, stats, filterOptions, queryParams }:
                     ),
             },
             {
-                key: 'department_id',
-                label: 'Department',
-                render: (_, row) =>
-                    row.department ? <span className="text-sm">{row.department.name}</span> : <span className="text-sm text-gray-400">-</span>,
+                key: 'zone',
+                label: 'Zone',
+                render: (_, row) => <span className="text-sm text-muted-foreground">{row.zone?.name ?? '-'}</span>,
             },
             {
                 key: 'status',
                 label: 'Status',
                 sortable: true,
                 render: (value) => getStatusBadge(value as Trip['status']),
+            },
+            {
+                key: 'priority',
+                label: 'Priority',
+                render: (value) => getPriorityBadge(value as Trip['priority']),
+            },
+            {
+                key: 'trip_type',
+                label: 'Type',
+                render: (value) =>
+                    value && (
+                        <Badge variant="outline" className="text-xs font-medium capitalize">
+                            {value.replace('-', ' ')}
+                        </Badge>
+                    ),
+            },
+            {
+                key: 'department_id',
+                label: 'Department',
+                render: (_, row) =>
+                    row.department ? <span className="text-sm">{row.department.name}</span> : <span className="text-sm text-gray-400">-</span>,
             },
             {
                 key: 'approved_by',
@@ -408,11 +413,6 @@ export default function TripsIndex({ trips, stats, filterOptions, queryParams }:
                     ) : (
                         <span className="text-sm text-gray-400 italic">-</span>
                     ),
-            },
-            {
-                key: 'priority',
-                label: 'Priority',
-                render: (value) => getPriorityBadge(value as Trip['priority']),
             },
             {
                 key: 'id',

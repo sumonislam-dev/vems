@@ -28,7 +28,12 @@ it('walks a trip request through every role on the demo data', function () {
     $logistics = demoUser('sarah.manager');   // transport-manager, all offices
     $management = demoUser('hasan.sarker');   // read-only
     $driver = demoUser('ahmed.driver');
-    $vehicle = Vehicle::where('registration_number', 'ABC-123')->firstOrFail();
+    // A Dhaka vehicle that isn't out on a demo trip (one trip in progress at a time per vehicle)
+    $vehicle = Vehicle::where('zone_id', Vehicle::where('registration_number', 'ABC-123')->value('zone_id'))
+        ->where('is_active', true)
+        ->whereNotIn('id', Trip::where('status', 'in_progress')->select('vehicle_id'))
+        ->orderBy('id')
+        ->firstOrFail();
     $otherEmployee = demoUser('john.hr');
 
     // 1. Employee requests a trip, without a vehicle
