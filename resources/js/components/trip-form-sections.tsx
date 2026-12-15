@@ -77,6 +77,18 @@ const toOptions = (options?: TripOption[]) => options?.map((o) => ({ label: o.la
 
 const driverName = (driver: TripVehicleOption['driver']) => (typeof driver === 'string' ? driver : (driver?.name ?? 'Unassigned'));
 
+/** Vehicle options for a SearchableSelect: each shows its driver underneath, so a vehicle can be found by driver too */
+export const vehicleSearchOptions = (vehicles?: TripVehicleOption[]) =>
+    vehicles?.map((v) => {
+        const driver = typeof v.driver === 'string' ? v.driver : v.driver?.name;
+
+        return {
+            label: v.label,
+            value: v.value.toString(),
+            description: driver && driver !== 'No driver assigned' ? `Driver: ${driver}` : 'No driver assigned',
+        };
+    }) ?? [];
+
 function FieldError({ message }: { message?: string }) {
     return message ? <p className="text-xs text-red-500">{message}</p> : null;
 }
@@ -157,8 +169,8 @@ export function TripDetailsCard({ data, setData, errors, vehicles, routes, depar
                                 name="vehicle_id"
                                 value={data.vehicle_id}
                                 onChange={(value) => setData('vehicle_id', value)}
-                                options={toOptions(vehicles)}
-                                placeholder="Search vehicle..."
+                                options={vehicleSearchOptions(vehicles)}
+                                placeholder="Search vehicle or driver..."
                                 error={errors.vehicle_id}
                             />
                             {selectedVehicle && (

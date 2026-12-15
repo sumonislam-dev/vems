@@ -1,4 +1,5 @@
 import { SearchableSelect } from '@/components/searchable-select';
+import { vehicleSearchOptions } from '@/components/trip-form-sections';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
@@ -75,8 +76,8 @@ export function TripAssignVehicleDialog({ tripId, hasVehicle, vehicles }: Props)
                                 name="vehicle_id"
                                 value={data.vehicle_id}
                                 onChange={(value) => setData('vehicle_id', value)}
-                                options={vehicles.map((v) => ({ label: v.label, value: String(v.value) }))}
-                                placeholder="Search vehicle..."
+                                options={vehicleSearchOptions(vehicles)}
+                                placeholder="Search vehicle or driver..."
                                 required
                                 error={errors.vehicle_id}
                             />
