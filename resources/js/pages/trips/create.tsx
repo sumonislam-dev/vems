@@ -166,6 +166,7 @@ export default function CreateTrip({ vehicles, routes, departments, employees, f
                         routes={routes}
                         departments={departments}
                         canAssignVehicle={canAssignVehicle}
+                        showDescription={false}
                     />
 
                     <TripLinksRow {...sectionProps} factories={factories} departments={departments} logistics={logistics} />
