@@ -32,6 +32,8 @@ attendance — all in one Laravel + Inertia + React app.
   assignment) via Laravel's database notifications.
 - Admin dashboard with live fleet/trip/complaint metrics (cached, not
   recomputed on every request).
+- Live vehicle GPS tracking from the vendor's tracker API: a fleet map with
+  trails, and trip passengers can follow their vehicle.
 
 ## Requirements
 
