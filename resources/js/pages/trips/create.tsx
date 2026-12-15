@@ -79,6 +79,7 @@ export default function CreateTrip({ vehicles, routes, departments, employees, f
         passengers: [],
         factory_ids: [],
         logistics_ids: [],
+        logistics_details: '',
         department_slots: [],
         team_number: '',
     });

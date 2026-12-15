@@ -18,6 +18,8 @@ export interface Trip {
     can_reject?: boolean;
     trip_type?: 'inspection' | 'pick-up' | 'drop-off' | 'training' | 'complaints' | 'CVV' | 'Incident Inspection' | 'officials' | 'Assigned';
     remarks?: string;
+    /** Free-text logistics information beside the picked logistics */
+    logistics_details?: string | null;
     description?: string;
     schedule_type:
         | 'pick-and-drop'

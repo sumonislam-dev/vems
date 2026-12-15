@@ -48,6 +48,8 @@ export interface TripFormFields {
     notes: string;
     factory_ids: (string | number)[];
     logistics_ids: (string | number)[];
+    /** Free text beside the picked logistics: anything not on the list, details from the paper copy */
+    logistics_details: string;
     department_slots: DeptHeadcount[];
 }
 
@@ -330,6 +332,7 @@ function ChipPicker({
     emptyText,
     error,
     chipIcon,
+    children,
 }: {
     title: string;
     name: string;
@@ -341,6 +344,8 @@ function ChipPicker({
     emptyText: string;
     error?: string;
     chipIcon?: ReactNode;
+    /** Shown under the chips, e.g. a free-text field */
+    children?: ReactNode;
 }) {
     return (
         <Card>
@@ -391,6 +396,7 @@ function ChipPicker({
                     </div>
                 )}
                 <FieldError message={error} />
+                {children}
             </CardContent>
         </Card>
     );
@@ -532,7 +538,18 @@ export function TripLinksRow({ data, setData, errors, factories, departments, lo
                 placeholder="Select logistics..."
                 emptyText="No logistics selected."
                 error={errors.logistics_ids}
-            />
+            >
+                <FormTextarea
+                    label="Logistics details"
+                    name="logistics_details"
+                    value={data.logistics_details}
+                    onChange={(value) => setData('logistics_details', value)}
+                    placeholder="Anything not in the list, or details from the hard copy (optional)"
+                    rows={3}
+                    maxLength={5000}
+                    error={errors.logistics_details}
+                />
+            </ChipPicker>
         </div>
     );
 }

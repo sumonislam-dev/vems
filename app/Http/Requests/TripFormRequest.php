@@ -55,6 +55,7 @@ abstract class TripFormRequest extends FormRequest
             'department_slots.*.count' => 'required|integer|min:1|max:999',
             'logistics_ids' => 'nullable|array',
             'logistics_ids.*' => 'exists:logistics,id',
+            'logistics_details' => 'nullable|string|max:5000',
         ];
     }
 
