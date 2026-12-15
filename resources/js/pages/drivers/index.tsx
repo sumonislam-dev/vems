@@ -12,7 +12,7 @@ import { useCan } from '@/lib/permissions';
 import { formatDate } from '@/lib/utils';
 import { BreadcrumbItem, ColumnFilter, DataTableColumn } from '@/types';
 import { Head, router } from '@inertiajs/react';
-import { AlertTriangle, Car, CheckCircle, Download, Edit, Eye, Mail, Plus, Trash2, Upload, User } from 'lucide-react';
+import { AlertTriangle, Car, CheckCircle, Download, Edit, Eye, Mail, Phone, Plus, Trash2, Upload, User } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 interface User {
@@ -149,7 +149,7 @@ export default function DriversIndex({ users, filterOptions = {}, stats = {}, qu
     const columns: DataTableColumn<User>[] = useMemo(
         () => [
             {
-                key: 'name',
+                key: 'username',
                 label: 'User',
                 sortable: true,
                 render: (value, user) => (
@@ -158,15 +158,71 @@ export default function DriversIndex({ users, filterOptions = {}, stats = {}, qu
                             <User className="h-4 w-4 text-gray-600" />
                         </div>
                         <div className="min-w-0 flex-1">
-                            <div className="text-sm font-medium text-gray-900">{value}</div>
+                            <div className="text-sm font-medium text-gray-900">@{value}</div>
                             <div className="flex items-center gap-1 text-xs text-gray-500">
                                 <Mail className="h-3 w-3" />
                                 {user.email}
                             </div>
-                            <div className="text-xs text-gray-400">@{user.username}</div>
                         </div>
                     </div>
                 ),
+            },
+            {
+                key: 'vehicle',
+                label: 'Vehicle No.',
+                sortable: false,
+                render: (value) =>
+                    value ? (
+                        <div className="flex flex-col gap-1">
+                            <span className="flex items-center gap-1 font-mono text-sm font-medium">
+                                <Car className="h-3 w-3 text-muted-foreground" />
+                                {value.registration_number}
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                                {value.brand} {value.model}
+                            </span>
+                            {value.vehicle_type && (
+                                <Badge variant="secondary" className="w-fit text-xs capitalize">
+                                    {value.vehicle_type.replace('_', ' ')}
+                                </Badge>
+                            )}
+                        </div>
+                    ) : (
+                        <span className="text-sm text-muted-foreground">Unassigned</span>
+                    ),
+            },
+            {
+                key: 'name',
+                label: 'Driver Name',
+                sortable: true,
+                render: (value, user) => (
+                    <div className="flex flex-col">
+                        <span className="text-sm font-medium text-gray-900">{value}</span>
+                        {user.phone && (
+                            <span className="flex items-center gap-1 text-xs text-gray-500">
+                                <Phone className="h-3 w-3" />
+                                {user.phone}
+                            </span>
+                        )}
+                    </div>
+                ),
+            },
+            {
+                key: 'vendor',
+                label: 'Service Provider',
+                sortable: false,
+                filterable: true,
+                render: (value) =>
+                    value ? (
+                        <div className="flex flex-col">
+                            <span className="text-sm font-medium">{value.name}</span>
+                            <Badge variant={value.status === 'active' ? 'default' : 'secondary'} className="w-fit text-xs">
+                                {value.status}
+                            </Badge>
+                        </div>
+                    ) : (
+                        <span className="text-sm text-muted-foreground">In-house</span>
+                    ),
             },
             {
                 key: 'zone',
@@ -197,47 +253,6 @@ export default function DriversIndex({ users, filterOptions = {}, stats = {}, qu
 
                     return <Badge variant={variants[value as keyof typeof variants]}>{value}</Badge>;
                 },
-            },
-            {
-                key: 'vehicle',
-                label: 'Vehicle',
-                sortable: false,
-                render: (value) =>
-                    value ? (
-                        <div className="flex flex-col gap-1">
-                            <span className="flex items-center gap-1 font-mono text-sm font-medium">
-                                <Car className="h-3 w-3 text-muted-foreground" />
-                                {value.registration_number}
-                            </span>
-                            <span className="text-xs text-muted-foreground">
-                                {value.brand} {value.model}
-                            </span>
-                            {value.vehicle_type && (
-                                <Badge variant="secondary" className="w-fit text-xs capitalize">
-                                    {value.vehicle_type.replace('_', ' ')}
-                                </Badge>
-                            )}
-                        </div>
-                    ) : (
-                        <span className="text-sm text-muted-foreground">Unassigned</span>
-                    ),
-            },
-            {
-                key: 'vendor',
-                label: 'Vendor',
-                sortable: false,
-                filterable: true,
-                render: (value) =>
-                    value ? (
-                        <div className="flex flex-col">
-                            <span className="text-sm font-medium">{value.name}</span>
-                            <Badge variant={value.status === 'active' ? 'default' : 'secondary'} className="w-fit text-xs">
-                                {value.status}
-                            </Badge>
-                        </div>
-                    ) : (
-                        <span className="text-sm text-muted-foreground">In-house</span>
-                    ),
             },
             {
                 key: 'license_status' as keyof User,
@@ -416,7 +431,7 @@ export default function DriversIndex({ users, filterOptions = {}, stats = {}, qu
             },
             {
                 key: 'vendor_id',
-                label: 'Vendor',
+                label: 'Service Provider',
                 type: 'multiselect',
                 options: (filterOptions.vendors || []).map((vendor) => ({
                     label: vendor.name,
