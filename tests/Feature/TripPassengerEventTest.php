@@ -1,12 +1,16 @@
 <?php
 
+use App\Exceptions\TripActionException;
 use App\Models\Trip;
 use App\Models\TripPassenger;
 use App\Models\User;
 use App\Models\Vehicle;
+use App\Services\PassengerAttendanceService;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
  * Seed the permissions required for attendance tests.
@@ -21,7 +25,7 @@ function seedAttendancePermissions(): void
 }
 
 /**
- * TripPassengerController::authorizeAttendanceAction() requires the acting user
+ * PassengerAttendanceService::authorizeAttendanceAction() requires the acting user
  * to be the trip's assigned driver (or hold edit-trips) — build a vehicle
  * assigned to $driver so attendance-capture tests reflect real trip shape.
  */
@@ -608,4 +612,94 @@ it('denies check-in on a trip whose vehicle is assigned to a different driver', 
 
     $tripPassenger->refresh();
     expect($tripPassenger->status)->toBe('pending');
+});
+
+/*
+ * PassengerAttendanceService is shared by the web controller and the mobile
+ * API, so these call it directly, with no HTTP request, the way the API will.
+ */
+
+function makeServicePassengerTrip(string $suffix, array $tripOverrides = []): array
+{
+    $make = fn (string $name) => User::create([
+        'email_verified_at' => now(),
+        'name' => $name.' '.$suffix,
+        'username' => $name.'-'.$suffix,
+        'email' => $name.'-'.$suffix.'@example.com',
+        'user_type' => 'employee',
+        'status' => 'active',
+        'password' => Hash::make('password'),
+    ]);
+
+    $driver = $make('driver');
+    $passengerUser = $make('passenger');
+
+    $trip = Trip::create(array_merge([
+        'trip_number' => 'TRIP-'.uniqid(),
+        'requested_by' => $passengerUser->id,
+        'priority' => 'medium',
+        'scheduled_date' => '2026-05-03',
+        'scheduled_start_time' => '08:00:00',
+        'scheduled_end_time' => '09:00:00',
+        'status' => 'in_progress',
+        'vehicle_id' => assignVehicleWithDriver($driver)->id,
+    ], $tripOverrides));
+
+    $passenger = TripPassenger::create(['trip_id' => $trip->id, 'user_id' => $passengerUser->id, 'status' => 'pending']);
+
+    return [$trip, $passenger, $driver];
+}
+
+it('checks a passenger in and out through the service, recording the caller context', function () {
+    seedAttendancePermissions();
+    [$trip, $passenger, $driver] = makeServicePassengerTrip('svc1');
+    $this->actingAs($driver);
+    $service = app(PassengerAttendanceService::class);
+    $gps = ['latitude' => 23.81, 'longitude' => 90.41];
+
+    $checkIn = $service->checkIn($trip, $passenger, $driver, $gps, ['source' => 'mobile', 'ip_address' => '203.0.113.5', 'user_agent' => 'VEMS app']);
+
+    expect($checkIn->event_type)->toBe('check_in')
+        ->and($checkIn->source)->toBe('mobile')
+        ->and($checkIn->ip_address)->toBe('203.0.113.5')
+        ->and($checkIn->actor_user_id)->toBe($driver->id)
+        ->and($passenger->fresh()->status)->toBe('boarded');
+
+    $service->checkOut($trip, $passenger->fresh(), $driver, $gps);
+
+    expect($passenger->fresh()->status)->toBe('completed');
+});
+
+it('refuses a check-in through the service before the trip starts, with the reason', function () {
+    seedAttendancePermissions();
+    [$trip, $passenger, $driver] = makeServicePassengerTrip('svc2', ['status' => 'assigned']);
+    $this->actingAs($driver);
+
+    expect(fn () => app(PassengerAttendanceService::class)->checkIn($trip, $passenger, $driver, ['latitude' => 23.81, 'longitude' => 90.41]))
+        ->toThrow(TripActionException::class, 'Check-in opens when the trip starts.');
+
+    expect($passenger->fresh()->status)->toBe('pending');
+});
+
+it('requires GPS for a check-in through the service', function () {
+    seedAttendancePermissions();
+    [$trip, $passenger, $driver] = makeServicePassengerTrip('svc3');
+    $this->actingAs($driver);
+
+    expect(fn () => app(PassengerAttendanceService::class)->checkIn($trip, $passenger, $driver, []))
+        ->toThrow(ValidationException::class);
+
+    expect($passenger->fresh()->status)->toBe('pending');
+});
+
+it('refuses a check-in through the service to a driver of another vehicle', function () {
+    seedAttendancePermissions();
+    [$trip, $passenger] = makeServicePassengerTrip('svc4');
+    [, , $otherDriver] = makeServicePassengerTrip('svc5');
+    $this->actingAs($otherDriver);
+
+    expect(fn () => app(PassengerAttendanceService::class)->checkIn($trip, $passenger, $otherDriver, ['latitude' => 23.81, 'longitude' => 90.41]))
+        ->toThrow(HttpException::class);
+
+    expect($passenger->fresh()->status)->toBe('pending');
 });

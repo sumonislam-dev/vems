@@ -212,7 +212,7 @@ class DashboardController extends Controller
     /**
      * Driver dashboard: trips assigned to this driver through their vehicle
      * (Trip::getDriverAttribute() reads $trip->vehicle->driver_id, not
-     * trips.driver_id — see TripStateController::authorizeStartOrComplete()
+     * trips.driver_id — see TripStateService::authorizeStartOrComplete()
      * for the same rule), split into today's schedule vs. what's further out.
      */
     protected function buildDriverTrips(User $user): array

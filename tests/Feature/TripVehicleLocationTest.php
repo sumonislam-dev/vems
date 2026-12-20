@@ -4,6 +4,8 @@ use App\Models\Trip;
 use App\Models\TripPassenger;
 use App\Models\User;
 use App\Models\Vehicle;
+use App\Services\VehicleTracking\TripVehicleLocationService;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\Models\Permission;
@@ -148,4 +150,30 @@ it('forbids the endpoint without track-trip-vehicle', function () {
     $this->actingAs($requester)
         ->getJson(route('trips.vehicle-location', $trip))
         ->assertForbidden();
+});
+
+/*
+ * TripVehicleLocationService is shared by the web controller and the mobile
+ * API, so these call it directly, with no HTTP request, the way the API will.
+ */
+
+it('returns the trip vehicle position from the service, without an HTTP request', function () {
+    $requester = tripTrackingUser('trip-service-1');
+    $trip = tripWithTrackedVehicle($requester);
+
+    $result = app(TripVehicleLocationService::class)->forUser($trip->id, $requester);
+
+    expect($result['available'])->toBeTrue()
+        ->and($result['position']['latitude'])->toBe(23.81)
+        ->and($result['position']['is_stale'])->toBeFalse()
+        ->and($result)->not->toHaveKey('trail');
+});
+
+it('hides a trip the user is not on from the service', function () {
+    $requester = tripTrackingUser('trip-service-2');
+    $stranger = tripTrackingUser('trip-service-3');
+    $trip = tripWithTrackedVehicle($requester);
+
+    expect(fn () => app(TripVehicleLocationService::class)->forUser($trip->id, $stranger))
+        ->toThrow(ModelNotFoundException::class);
 });

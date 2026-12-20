@@ -1,6 +1,8 @@
 # VEMS Mobile App: Plan (MVP)
 
-Status: **Draft, not started.** This document describes a limited-scope mobile app for VEMS. It does not change any existing code.
+Status: **Draft. Mobile app and mobile API not started.** The vehicle GPS tracking backend and web map from §4A are built (November 2026). Last checked against the code: 2026-12-20.
+
+This document describes **what** the app does: scope, API, business rules and open questions. **How** to build it (tools, setup, folder layout, order of work) is in [MOBILE_APP_DEVELOPMENT.md](MOBILE_APP_DEVELOPMENT.md).
 
 Related docs: [ROLES.md](ROLES.md), [USER_MANUAL.md](USER_MANUAL.md), [DEPLOYMENT.md](DEPLOYMENT.md), [UAT_CHECKLIST.md](UAT_CHECKLIST.md).
 
@@ -9,14 +11,14 @@ Related docs: [ROLES.md](ROLES.md), [USER_MANUAL.md](USER_MANUAL.md), [DEPLOYMEN
 ## 1. Goals
 
 - Let **drivers** see their assigned trips and passenger lists, start and complete trips, and check passengers in and out from a phone.
-- Let **employees** see their own trips and trip history.
+- Let **employees** request trips, and see their own trips and trip history.
 - Let **approvers** (department heads, transport managers) approve or reject pending trips from a phone.
 - Reuse existing business rules. The mobile app is a new client for the same Laravel backend, not a second system.
 
 ### Non-goals (v1)
 
 - Offline-first operation (only a simple retry queue for check-in/out, see §8).
-- Creating or editing trips, vehicles, users, routes, or stops.
+- Editing trips, and creating or editing vehicles, users, routes, or stops. (Employees **can** request a new trip, decided 2026-12-20, see §4.2.)
 - Reports, exports, document uploads, complaints with photos.
 - iOS release (Android first; iOS can follow from the same codebase).
 
@@ -39,10 +41,13 @@ Related docs: [ROLES.md](ROLES.md), [USER_MANUAL.md](USER_MANUAL.md), [DEPLOYMEN
 - `laravel/sanctum` is **not** installed (`composer.json`).
 - There is **no** `routes/api.php` file. The only `/api/*` routes are in `routes/web.php` (`/api/stops`, `/api/geocoding/search`).
 - Trip visibility already exists in `Trip::scopeVisibleTo()`.
-- Passenger check-in/out already exists in `TripPassengerController`.
-- **Employee attendance already exists** in `AttendanceController` (check-in, check-out, break start/end, reports), with `attendance_records` and `attendance_events` tables and the `capture-own-attendance` permission. Its design is in [ATTENDANCE_SYSTEM_PLAN.md](ATTENDANCE_SYSTEM_PLAN.md). That doc says "not yet implemented", but the code has the core flow, so treat the doc as partly out of date.
+- Passenger check-in/out already exists in `PassengerAttendanceService` (called by `TripPassengerController`). Check-in opens only once the trip is `in_progress`, and GPS (`latitude`, `longitude`) is required.
+- **Passengers can check themselves in and out** of a trip they are on, while it is in progress (`capture-own-trip-attendance`, granted to `employee`). Drivers check in any passenger on their own vehicle's trip (`capture-passenger-attendance`).
+- **Attendance follows the trips** (changed December 2026, `App\Services\TripDayAttendance`). Boarding a trip of a counted type (`training`, `inspection`, `complaints`, `incident inspection`) opens the passenger's day. Getting off the last counted trip closes it. The separate office check-in is gone: `AttendanceController::checkIn()` now only returns a message. Check-out, break start and break end still exist in `AttendanceController`, with GPS required. [ATTENDANCE_SYSTEM_PLAN.md](ATTENDANCE_SYSTEM_PLAN.md) still says "not yet implemented" and describes the older design, so treat it as out of date.
+- **Idempotency keys are already stored** for passenger events (`TripPassenger::createPassengerEvent()`) and attendance events (`AttendanceRecord::findByIdempotencyKey()`). See §8 for what is still missing.
+- **A trip can't start while its vehicle is on another trip that is in progress** (`Trip::vehicleBusyWith()`, checked in `TripStateService::start()`).
 - **Complaints already exist** on the web: `trip_feedback` table, `TripFeedbackController` (create, list, show) and `TripFeedbackStateController` (assign, resolve, close, reopen). Employees already have `create-complaints` and `view-own-complaints`. The mobile app needs to call these, not build a second system.
-- The web Check In button already does both things at once: it writes the trip pickup event if the employee has one today, and it writes the attendance event (`resolveTripFanOut()`). The mobile app should call the same flow, not a second one.
+- **Vehicle GPS tracking is built** (§4A): positions are polled from the NITS vendor API, stored in `vehicle_locations`, shown on a web fleet map, and shown to people on a trip through `GET /trips/{trip}/vehicle-location`.
 
 ---
 
@@ -68,30 +73,32 @@ Screens are shown from the `permissions` array returned by `GET /api/v1/auth/me`
 1. Log in; stay logged in on the device.
 2. **Today's trips** (assigned to the driver's vehicle, scheduled for today).
 3. **Trip detail**: trip number, date, route, vehicle, status, passenger list with per-passenger status.
-4. **Check in** a passenger (optional stop and GPS).
+4. **Check in** a passenger (GPS required, stop optional). Only once the trip has started.
 5. **Check out** a passenger.
 6. **Mark no-show**.
-7. **Start trip** and **complete trip** (only through the model methods, see §6.3).
+7. **Start trip** and **complete trip** (only through the model methods, see §6.3). Starting is refused while the vehicle is still on another trip.
 8. **Trip history** for the driver's own trips.
-9. For vehicles **without** a vendor tracker, send the vehicle's GPS position from the phone while the trip is in progress (fallback, §4A.9). Vehicles with a tracker need no driver action.
-10. **Live map of the vehicle on the trip:** own position, route, next stop, ETA (§4A.7).
-11. Push notification when a trip is assigned or changed.
+9. **Live map of the vehicle on the trip:** last position and the route's stops, from the existing tracking endpoint (§4A.7). Next stop and ETA are not built yet.
+10. Push notification when a trip is assigned or changed.
+
+Not in v1: sending the vehicle's GPS from the driver's phone (§4A.9). Vehicles with a NITS tracker need no driver action. Revisit only if some vehicles have no tracker.
 
 ### 4.2 Employee
 
 1. Log in.
-2. **Today's attendance card**: current status (not checked in / checked in / on break / checked out), check-in time, break time so far.
-3. **Check in** (one button). If the employee has a pickup today, it also marks them boarded on that trip, as the web flow does. Optional GPS and device ID are sent.
-4. **Start break** and **end break**. These only write attendance events, never trip events.
-5. **Check out** (one button), with optional factory picker and free-text location, matching the web form.
-6. **My trips**: upcoming and past, with status.
-7. **Trip detail**: pickup, drop, time, vehicle (once assigned), driver name and phone (if the business agrees).
-8. **Track the vehicle:** live map of the vehicle on their trip, with position, speed, route, next stop, and ETA to their pickup. Shown only in the window in §4A.7.
-9. **Trip history** and **attendance history** (own records, with break minutes and totals per day).
-10. **Complaints and feedback** about their trips (§4.3A).
-11. Push notification when a request is approved, rejected, or a vehicle is assigned.
+2. **My trips**: upcoming and past, with status.
+3. **Trip detail**: pickup, drop, time, vehicle (once assigned), driver name and phone (if the business agrees).
+4. **Check in and check out of my trip** (one button each), while the trip is in progress. This is the same passenger check-in the driver does, on the employee's own row (`capture-own-trip-attendance`). GPS is required.
+5. **Today's attendance card**: current status (not checked in / checked in / on break / checked out), check-in time, break time so far. On a counted trip type (§2), the trip check-in in step 4 is what opens the day. There is no separate attendance check-in button any more.
+6. **Start break** and **end break**, and **check out** of the day with optional factory picker and free-text location, matching the web form. GPS is required.
+7. **Track the vehicle:** map of the vehicle on their trip, with last position, speed when the tracker sends it, and the route's stops. Shown only in the window in §4A.7. Next stop and ETA are not built yet.
+8. **Trip history** and **attendance history** (own records, with break minutes and totals per day).
+9. **Complaints and feedback** about their trips (§4.3A).
+10. Push notification when a request is approved, rejected, or a vehicle is assigned.
 
-**Who sees the check-in controls:** only users whose `attendanceMode()` is `self_service` (Inspection & Training staff, per the attendance plan). Office staff on the biometric device see their status and history read-only. The server should also enforce this. See §6.4.
+11. **Request a trip** (decided 2026-12-20, §14.17): the same request the web form makes, without a vehicle (Logistics assigns one later). Validated with `StoreTripRequest` and saved through `TripCreator`, so the rules stay the same as the web form and the Excel import. The approvers and department head are notified through `TripNotifier::requested()`. Recurring requests (a date range, `StoreRecurringTripRequest`) can follow later.
+
+**Who sees the attendance card:** the web dashboard passes `attendanceMode()` to the page, but the server no longer uses it to block any attendance action. Decide in §14 whether biometric users should see break and check-out at all, and if not, add a server-side check (§6.4).
 
 ### 4.3 Approver
 
@@ -140,13 +147,31 @@ Employees can report a problem with a trip, or give feedback, from the phone. Th
 
 Transport managers and logistics staff see where each vehicle is now, and where it has been during the trip. Employees on a trip see where their vehicle is relative to their pickup. The system raises alerts when a vehicle is late, stopped too long, off route, or silent (no position received).
 
-### 4A.2 Current state of the repo (verified)
+### 4A.2 Current state of the repo (verified 2026-12-20)
 
-- No vehicle location table, no tracking endpoints, and no realtime/broadcast package (`composer.json` has no Reverb or Pusher).
-- `vehicles` has only `parking_latitude` / `parking_longitude`.
-- Location points exist today only as snapshots on events: `trip_passenger_events`, `attendance_events`, and `factories`/`stops` coordinates. They are not a stream.
-- Maps use Leaflet (`MapStopPicker`) with OpenStreetMap tiles. Location search goes through a backend proxy (commit `ddab696`).
-- **An existing vendor GPS API is in use:** NITS (`atom.nits.com.bd`), queried by device number and a time window. See §4A.13. This changes the recommended source (§4A.3).
+**Built (November 2026):**
+
+| Part | Where |
+|---|---|
+| Tracker ID per vehicle | `vehicles.tracker_device_number` (unique, nullable) |
+| Position history | `vehicle_locations` table, as drafted in §4A.4 |
+| Current position snapshot | `vehicles.last_latitude`, `last_longitude`, `last_location_at`, `last_speed_kmh` |
+| Vendor account per zone | `zones.nits_user_name`, `zones.nits_api_url`. Zones without one fall back to `NITS_USER_NAME` / `NITS_BASE_URL` in `.env` |
+| Vendor client and field mapping | `app/Services/VehicleTracking/NitsClient.php`, `NitsPointMapper.php`, settings in `config/services.php` (`nits`) |
+| Ingest rules | `VehicleLocationRecorder` (dedupe, future and speed checks, snapshot only moves forward) |
+| Polling | `vems:poll-vehicle-locations`, every minute, fetching the last 15 minutes per vehicle |
+| Web fleet map | `/vehicles-tracking` page (`vehicles/tracking.tsx`), JSON from `/vehicles-locations` and `/vehicles-locations/{vehicle}/trail` (last 60 minutes at most), permission `view-vehicle-tracking` |
+| Trip vehicle for passengers and driver | `GET /trips/{trip}/vehicle-location` (`TripVehicleLocationController`, rules in `TripVehicleLocationService`), permission `track-trip-vehicle`, returns last position, `is_stale` (older than 10 minutes) and the route's stops |
+
+**Not built:**
+
+- Phone GPS sending (source A, §4A.9), the `send-vehicle-location` permission, and a phone ingest endpoint.
+- Alerts (§4A.8): silent vehicle, stopped too long, off route, late to pickup.
+- Next stop and ETA for passengers.
+- Realtime push of positions (no Reverb or Pusher). Viewers poll.
+- Retention clean-up of old `vehicle_locations` rows (§4A.11).
+
+All these endpoints are web (session) routes. The mobile API needs its own `/api/v1` versions of the trip vehicle location (and the fleet map, if managers get it in the app), reusing the same queries.
 
 ### 4A.3 Source of position: decide first
 
@@ -156,9 +181,11 @@ Transport managers and logistics staff see where each vehicle is now, and where 
 | **B. Hardware GPS tracker (telematics box)** | A device fitted in the vehicle sends to the vendor, which forwards to a VEMS webhook | Works without a phone. Harder to tamper with or switch off. Usually has ignition and fuel data. | Hardware and monthly fees per vehicle. Vendor integration work. Installation. |
 | **C. Existing vendor API (NITS) (recommended where a tracker is fitted)** | The VEMS backend polls the NITS API on a schedule for each vehicle's `device_number` and stores the points | Trackers already installed and paid for. No driver action needed. Works even if the phone is off. No new hardware. | Depends on the vendor's uptime, update rate and data quality, which are not yet confirmed (§4A.13). |
 
-All three should feed **the same table** (`vehicle_locations`). Use **C** for vehicles that already have a tracker. Use **A** as a fallback for vehicles without one. B is only needed if the company wants new hardware. Confirm the NITS details before building (see §4A.13 and §14).
+All three should feed **the same table** (`vehicle_locations`). Use **C** for vehicles that already have a tracker. Use **A** as a fallback for vehicles without one. B is only needed if the company wants new hardware.
 
-### 4A.4 Data model (draft)
+**Decision (built):** C is in use. A is not built and is only needed if some vehicles have no tracker (§14).
+
+### 4A.4 Data model (built as drafted)
 
 **`vehicle_locations`** (append-only, one row per received point)
 
@@ -190,6 +217,8 @@ Volume: one point every 10–30 seconds per moving vehicle. Example: 50 vehicles
 
 ### 4A.5 Ingest rules (the server must enforce these)
 
+**Built for vendor points** in `VehicleLocationRecorder`: duplicate keys are ignored, points more than 120 seconds in the future are rejected, an implied speed over 150 km/h is rejected, and `vehicles.last_*` only moves forward in time. The batch endpoint, the driver permission check and the accuracy limit below are for phone points (source A), which are not built.
+
 - Accept points in **batches** (array of up to 100 points per request), because phones buffer points when the signal drops.
 - Only the **assigned driver** (`vehicles.driver_id`) or a user with `send-vehicle-location` for that vehicle may send points. Same pattern as attendance (`authorizeAttendanceAction`).
 - Reject or flag points where:
@@ -210,25 +239,28 @@ Volume: one point every 10–30 seconds per moving vehicle. Example: 50 vehicles
 
 Start with polling. Move to Reverb when the map page is in daily use and the 10–15 s delay is a complaint. The ingest code should dispatch a `VehicleLocationUpdated` event either way, so switching later is a small change.
 
+**Current state:** polling is built. No `VehicleLocationUpdated` event is dispatched yet. Positions are no fresher than the vendor poll (every minute), so polling the API more often than every 15–30 seconds from the app gains nothing.
+
 ### 4A.7 Who sees what
 
 | Viewer | Sees | Permission |
 |---|---|---|
-| Transport manager, admin, super-admin | All vehicles, live map, trails | new `view-vehicle-tracking` |
-| Logistics (`assign-vehicles`) | All vehicles, live map | `view-vehicle-tracking` |
+| Transport manager, admin, super-admin | All vehicles, live map, trails | `view-vehicle-tracking` |
 | Management | Live map, read-only | `view-vehicle-tracking` |
-| Employee on a trip | Vehicle on their trip: current position, speed, route, next stop, ETA to their pickup | new `track-trip-vehicle` + trip visible to them (`Trip::scopeVisibleTo()`) |
-| Driver | Vehicle they drive: same map as employees, plus their own position as the vehicle's | `send-vehicle-location` + `track-trip-vehicle` |
+| Employee on a trip | Vehicle on their trip: last position, speed (if sent), route stops. Next stop and ETA later | `track-trip-vehicle` + trip visible to them (`Trip::scopeVisibleTo()`) |
+| Driver | Vehicle they drive: same map as employees | `track-trip-vehicle` (plus `send-vehicle-location` only if phone sending is built) |
 
-**Window (proposed):** employees and drivers see the live position from 30 minutes before the scheduled start until the trip completes. Outside that window the map shows "No live position for this trip". The window length is a business decision (§14).
+Logistics is not a separate role: `assign-vehicles` belongs to `transport-manager`, which already has `view-vehicle-tracking`.
 
-**Employees and drivers do not see the trail.** They see the current position and the trip's route and stops only. Trails stay with managers and logistics (`view-vehicle-tracking`). This is the main privacy limit in this design.
+**Window (built, 30 minutes):** employees and drivers see the position from 30 minutes before the scheduled start (`TripVehicleLocationService::WINDOW_BEFORE_MINUTES`) while the trip is `approved`, `assigned` or `in_progress`. Otherwise the endpoint returns `available: false` with a reason (`no_vehicle`, `not_approved`, `trip_closed`, ...). The business still needs to confirm the 30 minutes (§14).
 
-The new permission `track-trip-vehicle` is granted to `employee` and `driver` in `RolePermissionSeeder`.
+**Employees and drivers do not see the trail.** They see the current position and the trip's route and stops only. Trails stay with users who have `view-vehicle-tracking`. This is the main privacy limit in this design.
+
+`view-vehicle-tracking` and `track-trip-vehicle` are in `RolePermissionSeeder` (`track-trip-vehicle` granted to `employee` and `driver`). `send-vehicle-location` is not, because phone sending is not built.
 
 Permissions are added in `RolePermissionSeeder` only, then deployed with `php artisan permissions:update` (add-only). No migration for permissions, per project rule.
 
-### 4A.8 Alerts
+### 4A.8 Alerts (not built)
 
 Use the existing `TripNotifier` and `AlertNotification`, and the scheduled `vems:trips-needing-attention` job:
 
@@ -240,7 +272,7 @@ Use the existing `TripNotifier` and `AlertNotification`, and the scheduled `vems
 
 Recipients are the transport managers for the vehicle's zone, through `NotificationRecipients::withPermission()`.
 
-### 4A.9 Driver phone behaviour (fallback, for vehicles without a tracker)
+### 4A.9 Driver phone behaviour (fallback, for vehicles without a tracker; not built, not in v1)
 
 - Start sending when the trip is set to `in_progress` (`startTrip()`) and stop when it completes or is cancelled.
 - Foreground: every 10 seconds while moving, every 60 seconds while stopped. Background: a foreground service on Android with a visible notification ("Sending vehicle location"). iOS later.
@@ -249,9 +281,9 @@ Recipients are the transport managers for the vehicle's zone, through `Notificat
 - Use the phone's fused location (Expo Location). Check the battery impact on a real phone during the pilot.
 - If the driver turns location off, the app must say so clearly. Silent vehicle alerts (§4A.8) cover this case.
 
-### 4A.10 Web map (recommended first step)
+### 4A.10 Web map (built)
 
-Before the mobile tracking app, build a **live map page on the existing web app** for transport managers: Inertia page, Leaflet (already in use), markers for each active vehicle, a click to show the trail for the last hour, and the planned route stops. It uses the same API endpoints, so the mobile work later reuses it. This gives value even before drivers' phones are rolled out, and it lets you test the ingest with a few real trips first.
+The live map page on the web app is built: `/vehicles-tracking`, Leaflet, a marker for each vehicle with a position, a trail for the last hour, and search plus zone and status filters. Trip pages have a Track button that shows the trip's vehicle. The mobile app's map screen should use the same data (through `/api/v1`), not a second implementation.
 
 ### 4A.11 Privacy, policy and retention
 
@@ -262,40 +294,33 @@ Before the mobile tracking app, build a **live map page on the existing web app*
 
 ### 4A.12 Cost and infrastructure notes
 
-- Map tiles: OpenStreetMap is free but has usage policy limits. Google Maps SDK in the mobile app needs an API key and billing. Choose one before phase T3.
+- Map tiles: the web map uses OpenStreetMap tiles, which are free but have usage policy limits. In the mobile app, `react-native-maps` uses Google Maps on Android, which needs an API key (free up to a usage limit, then billed). Choose before building the map screen (§14).
 - Storage: the volume in §4A.4 is manageable in MySQL with the index above. Partition or archive if the table grows past what backups handle comfortably (see `docs/DEPLOYMENT.md` backups).
 - Queue: the ingest should be fast (a single insert or a small batch), with alerts dispatched to the queue so they do not slow requests.
 - Hardware option (§4A.3 B) adds vendor fees per vehicle.
 
-### 4A.13 Vendor API: NITS (to confirm before building)
+### 4A.13 Vendor API: NITS (integrated)
 
-**What is known** (from the URL the team uses):
+**How it works now:**
 
-- Endpoint: `https://atom.nits.com.bd:8080/ntrack/nits_api/rscbd.php`
+- Endpoint: `https://atom.nits.com.bd:8080/ntrack/nits_api/rscbd.php` (default `NITS_BASE_URL`). Each zone can have its own account and URL (`zones.nits_user_name`, `zones.nits_api_url`), because the vendor only returns devices that belong to the account.
 - Parameters: `user_name` (the vendor account), `device_number` (the tracker ID), `date`, `s_time`, `e_time` (a time window on that date).
-- Response: HTTP 200 with a `text/html` content type, containing a JSON object in a `<pre>` block. Keys seen so far: `success`, `message`, `device_details`.
-- A test call for device `33803090` on 2025-05-12 between 10:45:08 and 11:45:08 returned `"message": "Record Found."` but `"device_details": "No Record Found."`. So no sample position record has been seen yet, and the **position field names, units and timezone are unknown**.
+- Response: HTTP 200 with a `text/html` content type, containing JSON. Records are under `device_details`.
+- **Record fields confirmed from a live response:** `date`, `time`, `lat`, `lng`. **No speed and no heading.** Field names, timezone (`Asia/Dhaka` by default) and speed unit are set in `config/services.php` (`nits`) through `NITS_*` variables, so they can change without a code change.
+- `vems:poll-vehicle-locations` runs every minute and asks for the last 15 minutes per vehicle with a `tracker_device_number`. Repeated points are dropped by the dedupe key (device number plus vendor time).
+- Polling does nothing when no account is configured. A vehicle whose zone has no account is skipped and logged.
+- Logs show only the last 4 digits of a device number, and never the full URL.
+- The vendor is called from the **backend only**. Apps read positions from VEMS, so the vendor account and URL never reach the phone.
 
-**What this means for the design:**
+**Still open with NITS:**
 
-- The API is a **query by time window**. Live tracking needs either a "latest position" call, or a short rolling window (for example the last 2–5 minutes) polled every 30–60 seconds. Which one is possible depends on the vendor, and must be checked.
-- VEMS calls the vendor from the **backend only**. Apps read positions from VEMS, so the vendor account and URL never reach the phone.
-- The vendor account name is in the query string. Full URLs end up in server logs, so the integration must not log them unmasked.
-- Store the account name and any secret in `.env` / config, never in the app bundle.
-- If the vendor is down or slow, the system shows "Tracker data unavailable" for that vehicle and, if a driver phone is available, falls back to source A.
-
-**Questions to ask NITS (or check in their documentation):**
-
-1. Full list of fields in each record, with units (speed in km/h or knots?) and the timezone of the timestamp (Asia/Dhaka?).
-2. Update interval for each device, and the typical delay between a position and when it appears in the API.
-3. Is there a "latest position" call? If not, what is the largest time window allowed, and what is the rate limit?
-4. Is there a machine-readable format (JSON with `application/json`), and is the response stable (same keys over time)?
-5. What happens with no data (today it returns "No Record Found" inside an HTTP 200)? Should VEMS treat that as "no movement" or "tracker offline"?
-6. Uptime, support contact, and any cost per device or per call.
-7. Terms: can VEMS store positions for the retention period in §4A.11, and can the data be shown to employees for their trip?
-8. Credentials: who owns the account, and can it be a dedicated VEMS account rather than the shared `rscbd` user?
-
-**Next step:** one successful call with a date and time window that has data, so the record fields can be mapped into `vehicle_locations`. Then add the `tracker_device_number` column and a scheduled job (phase T0).
+1. Update interval for each device, and the typical delay before a position appears in the API.
+2. Is there a "latest position" call? What is the rate limit? (The every-minute poll with one call per vehicle must stay within it as vehicles are added.)
+3. Can speed and heading be added to the response? Without speed, `last_speed_kmh` stays empty and the "stopped too long" alert (§4A.8) must be worked out from positions.
+4. What does "No Record Found" mean: no movement, or tracker offline? Today VEMS stores nothing and the position turns stale after 10 minutes.
+5. Uptime, support contact, and any cost per device or per call.
+6. Terms: can VEMS store positions for the retention period in §4A.11, and can the data be shown to employees for their trip?
+7. Credentials: can each zone have a dedicated VEMS account rather than the shared `rscbd` user?
 
 ## 5. Architecture
 
@@ -313,14 +338,14 @@ Before the mobile tracking app, build a **live map page on the existing web app*
 
 ### Backend changes
 
-- `composer require laravel/sanctum`, publish config and migration (`personal_access_tokens`).
-- Create `routes/api.php` with a `v1` prefix and `auth:sanctum` middleware.
+- `php artisan install:api` (installs Sanctum, the `personal_access_tokens` migration and `routes/api.php`).
+- `routes/api.php` with a `v1` prefix and `auth:sanctum` middleware.
 - Add `app/Http/Controllers/Api/V1/` controllers. Each one is thin: validate, check permission, call the same model methods the web controllers call, return a Resource.
 - Add API Resources (`app/Http/Resources/Api/V1/`) so responses have stable shapes independent of Inertia props.
-- Move any duplicated logic (for example attendance rules in `TripPassengerController`) into shared services or model methods. Do not copy it into the API controllers.
+- Business logic that sat in web controllers now lives in shared services (`TripStateService`, `PassengerAttendanceService`, `TripVehicleLocationService`). API controllers call these services. Do not copy their rules into the API controllers. Step-by-step: [MOBILE_APP_DEVELOPMENT.md](MOBILE_APP_DEVELOPMENT.md) §6.4.
 - Add a `device_tokens` table (user_id, token, platform, last_seen_at) for push.
 
-### Mobile app structure (suggested)
+### Mobile app structure (suggested; full layout in MOBILE_APP_DEVELOPMENT.md §7.2)
 
 ```
 mobile/
@@ -359,49 +384,52 @@ Types should mirror the API Resources, the same way `resources/js/types/` mirror
 
 | Method | Path | Purpose | Permission (server-side) | Maps to existing |
 |---|---|---|---|---|
-| POST | `/auth/login` | Email/employee ID + password → token | none (rate-limited) | `Auth\LoginRequest` logic |
+| POST | `/auth/login` | Username or email + password → token (active users only) | none (rate-limited) | `Auth\LoginRequest` logic |
 | POST | `/auth/logout` | Revoke current token | auth | new |
 | GET | `/auth/me` | User, roles, permissions | auth | `HandleInertiaRequests` shape |
 | POST | `/devices` | Register push token | auth | new |
 | GET | `/trips` | Trip list, filters: `date`, `status`, `scope=today\|upcoming\|history` | `view-trips` or `view-own-trips` | `TripController@index`, `Trip::scopeVisibleTo()` |
 | GET | `/trips/{trip}` | Trip detail with passengers and their status | same as above, plus `Trip::scopeVisibleTo()` | `TripController@show` |
-| POST | `/trips/{trip}/start` | Start trip | driver of vehicle or `edit-trips` | `TripStateController@start` |
-| POST | `/trips/{trip}/complete` | Complete trip | driver of vehicle or `edit-trips` | `TripStateController@complete` |
-| POST | `/trips/{trip}/passengers/{tp}/check-in` | Check in | `capture-passenger-attendance` + driver/`edit-trips` | `TripPassengerController@checkIn` |
-| POST | `/trips/{trip}/passengers/{tp}/check-out` | Check out | same | `TripPassengerController@checkOut` |
-| POST | `/trips/{trip}/passengers/{tp}/no-show` | Mark no-show | same | `TripPassengerController@markNoShow` |
+| GET | `/trips/options` | Choices for the request form: trip types, departments, routes, stops, factories | `create-trips` | `TripController@create` (props as JSON) |
+| POST | `/trips` | Request a trip (no vehicle) | `create-trips` | `TripController@store`: `StoreTripRequest` + `TripCreator::create()` + `TripNotifier::requested()` |
+| POST | `/trips/{trip}/start` | Start trip | `edit-trips`, or driver of the vehicle with `check-in-trips` | `TripStateService::start()` |
+| POST | `/trips/{trip}/complete` | Complete trip | `edit-trips`, or driver of the vehicle with `check-out-trips` | `TripStateService::complete()` |
+| POST | `/trips/{trip}/passengers/{tp}/check-in` | Check in (GPS required, trip must be in progress) | `capture-passenger-attendance` + driver/`edit-trips`, or the passenger on their own row with `capture-own-trip-attendance` | `PassengerAttendanceService::checkIn()` |
+| POST | `/trips/{trip}/passengers/{tp}/check-out` | Check out | same as check-in | `PassengerAttendanceService::checkOut()` |
+| POST | `/trips/{trip}/passengers/{tp}/no-show` | Mark no-show | `capture-passenger-attendance` + driver/`edit-trips` | `PassengerAttendanceService::markNoShow()` |
 | GET | `/trips/{trip}/passenger-events` | Event history for one trip | `view-trips` or driver of the trip | `TripController@passengerEvents` (filtered) |
 | GET | `/approvals` | Pending trips for the user | `approve-trips` or `approve-department-trips` | `TripController@index` with `status=pending` |
-| POST | `/trips/{trip}/approve` | Approve | `approve-trips` or department head | `TripStateController@approve` |
-| POST | `/trips/{trip}/reject` | Reject with reason | `reject-trips` or department head | `TripStateController@reject` |
-| GET | `/attendance/today` | Today's record: status, check-in/out times, breaks, `attendance_mode`, pickup info | `capture-own-attendance` | `AttendanceController@index` (new JSON wrapper) |
-| POST | `/attendance/check-in` | Check in (fans out to the pickup if one applies) | `capture-own-attendance`, mode `self_service` | `AttendanceController@checkIn` |
-| POST | `/attendance/break-start` | Start break | `capture-own-attendance`, mode `self_service` | `AttendanceController@breakStart` |
-| POST | `/attendance/break-end` | End break | `capture-own-attendance`, mode `self_service` | `AttendanceController@breakEnd` |
-| POST | `/attendance/check-out` | Check out, optional `factory_id` / `location_name` | `capture-own-attendance`, mode `self_service` | `AttendanceController@checkOut` |
+| POST | `/trips/{trip}/approve` | Approve | `approve-trips` or department head | `TripStateService::approve()` |
+| POST | `/trips/{trip}/reject` | Reject with reason | `reject-trips` or department head | `TripStateService::reject()` |
+| GET | `/attendance/today` | Today's record: status, check-in/out times, breaks, `attendance_mode`, the trip that opened the day | `capture-own-attendance` | `AttendanceController@index` (new JSON wrapper) |
+| POST | `/attendance/break-start` | Start break (GPS required) | `capture-own-attendance` | `AttendanceController@breakStart` |
+| POST | `/attendance/break-end` | End break (GPS required) | `capture-own-attendance` | `AttendanceController@breakEnd` |
+| POST | `/attendance/check-out` | Check out of the day (GPS required), optional `factory_id` / `location_name` | `capture-own-attendance` | `AttendanceController@checkOut` |
 | GET | `/attendance/history` | Own attendance records, paginated, filter by date range | `capture-own-attendance` | new (scoped to own user) |
-
-| POST | `/vehicles/{vehicle}/locations` | Batch of GPS points (max 100), returns per-point result | assigned driver or `send-vehicle-location` | new (§4A.5) |
-| GET | `/vehicles/live` | Active vehicles with last position and status, for the map | `view-vehicle-tracking` | new |
-| GET | `/vehicles/{vehicle}/trail?from=&to=` | Points for a time window | `view-vehicle-tracking` | new |
-| GET | `/trips/{trip}/vehicle-location` | Vehicle's last position, route, next stop and ETA, only inside the window in §4A.7 | `track-trip-vehicle` + trip visible to user (`Trip::scopeVisibleTo()`) | new (§4A.7) |
+| GET | `/trips/{trip}/vehicle-location` | Vehicle's last position, `is_stale`, route stops; only inside the window in §4A.7 | `track-trip-vehicle` + trip visible to user (`Trip::scopeVisibleTo()`) | `TripVehicleLocationService::forUser()` (the web route returns the same JSON) |
+| GET | `/vehicles/live` | Vehicles with last position, for a manager map (only if managers get the map in the app) | `view-vehicle-tracking` | `VehicleLocationController@index` |
+| GET | `/vehicles/{vehicle}/trail?minutes=` | Points for the last N minutes (max 60) | `view-vehicle-tracking` | `VehicleLocationController@trail` |
 | GET | `/complaints/options` | Categories, and the user's trips eligible for a complaint | `create-complaints` | new (wraps `TripFeedbackController::create`) |
 | GET | `/complaints` | Own complaints (or all, with `view-complaints`), paginated | `view-own-complaints` / `view-complaints` | `TripFeedbackController@index` |
 | POST | `/complaints` | File complaint or feedback (§4.3A) | `create-complaints`, trip in user's scope | `TripFeedbackController@store` |
 | GET | `/complaints/{complaint}` | One complaint with status and resolution notes | owner or `view-complaints` | `TripFeedbackController@show` |
 
-Endpoints deliberately **not** in v1: create/update/delete trips, vehicle reassignment, correction of attendance events, user and vehicle admin.
+There is no `/attendance/check-in` endpoint: the day opens from a trip check-in (§2, §6.4).
+
+Endpoints deliberately **not** in v1: update/delete trips, recurring trip requests, vehicle reassignment, correction of attendance events, user and vehicle admin, and phone GPS sending (`POST /vehicles/{vehicle}/locations`, §4A.9).
 
 ### 6.3 Business rules the API must keep
 
 These already exist in the backend. The API must use them, not reimplement them.
 
 - **Status lifecycle** (`App\Enums\TripStatus`): `pending → approved → assigned → in_progress → completed`. `rejected` and `cancelled` are terminal. Transitions are enforced by `Trip::canTransitionTo()` and `transitionTo()`.
-- **Start/complete** go through `startTrip()` and `completeTrip()` (or `TripStateController`). Do not write `status` or `is_completed` directly, because `TripObserver` sets `start_time`/`end_time` and flips status together.
-- A trip **cannot start without a vehicle**.
-- **Check-in** is refused if the passenger is not `pending` or `no_show` (returns "already checked in").
+- **Start/complete** go through `TripStateService::start()` and `complete()` (which call `startTrip()` and `completeTrip()`). Do not write `status` or `is_completed` directly, because `TripObserver` sets `start_time`/`end_time` and flips status together.
+- A trip **cannot start without a vehicle**, and **cannot start while its vehicle is on another trip in progress** (`Trip::vehicleBusyWith()`).
+- **Who may start/complete:** `edit-trips`, or the driver assigned to the trip's vehicle who also has `check-in-trips` (start) or `check-out-trips` (complete) (`TripStateService::authorizeStartOrComplete()`).
+- **Check-in** opens only when the trip is `in_progress`, needs `latitude` and `longitude`, and is refused if the passenger is not `pending` or `no_show` (returns "already checked in").
 - **Check-in/out** is refused if the trip does not accept attendance (`ensureTripAcceptsAttendance`).
-- **Attendance authority**: user must have `edit-trips`, or be the driver assigned to the trip's vehicle (`authorizeAttendanceAction`). Permission alone is not enough.
+- **Attendance authority**: user must have `edit-trips`, or be the driver assigned to the trip's vehicle (`authorizeAttendanceAction`). Permission alone is not enough. The one exception: a passenger with `capture-own-trip-attendance` may check themselves in and out on their own row while the trip is in progress (`authorizeCheckInOut`).
+- **Counted trips open and close the day:** checking in on a trip of a counted type opens the passenger's attendance, and checking out of their last counted trip closes it (§6.4). The API gets this for free by calling the same model methods.
 - **Passenger status values**: `pending`, `boarded`, `completed`, `no_show`.
 - **Event types** stored in `trip_passenger_events`: `check_in`, `check_out`, `no_show`, plus corrections (`source = CORRECTION_SOURCE`). Events are append-only.
 - Every passenger status change writes an event (the model handles this in `recordPassengerEvent`).
@@ -411,18 +439,22 @@ These already exist in the backend. The API must use them, not reimplement them.
 
 ### 6.4 Attendance rules the API must keep
 
-Taken from [ATTENDANCE_SYSTEM_PLAN.md](ATTENDANCE_SYSTEM_PLAN.md) §3.1, §5 and §5.1, and from `AttendanceRecord` model methods:
+Taken from the code (`App\Services\TripDayAttendance`, `AttendanceController`, `AttendanceRecord`). [ATTENDANCE_SYSTEM_PLAN.md](ATTENDANCE_SYSTEM_PLAN.md) describes an older design where employees checked in to the day separately. Use it for background only.
 
-- **State machine** (enforced by `AttendanceRecord` methods, never raw writes):
-  - `checkIn()`: only when no open record exists for today.
+- **The day follows the trips** (`TripDayAttendance`):
+  - Only trips whose `trip_type` is `training`, `inspection`, `complaints` or `incident inspection` count (`ATTENDANCE_TRIP_TYPES`). Other trips, including pick-up and drop-off, are boarding only.
+  - Checking in on a counted trip opens the day (`boarded()`), unless the day is already open. One check-in per day.
+  - Checking out of a counted trip closes the day (`dropped()`), unless the passenger is still on another counted trip in progress.
+  - The source is `self_service` when the passenger checked themselves in, and `manual` when a driver or manager did it.
+  - Completing a trip drops all passengers still boarded (`TripStateService::dropBoardedPassengers()`), which can close their day.
+- **No separate check-in:** `AttendanceController::checkIn()` refuses with a message. The mobile app must not show an attendance check-in button.
+- **State machine** for the rest (enforced by `AttendanceRecord` methods, never raw writes):
   - `startBreak()`: only from `checked_in`.
   - `endBreak()`: only from `on_break`.
-  - `checkOut()`: from `checked_in` or `on_break`. If on a break, the open break is closed first and logged as a correction, never left open.
-- **Idempotency:** every write needs a client-generated `idempotency_key`. A repeated key returns the original event. This is what makes the offline retry queue (§8) safe.
-- **Trip fan-out:** only `checkIn()` and `checkOut()` can write a trip event. Breaks never do.
-- **Mixed-source days:** a `self_service` user who also badges the office device gets one authoritative check-in. If they have a pickup that day, biometric wins; otherwise the first valid check-in wins. The second one is logged as invalid, not as an error. The API should show the result, not the rule.
-- **Mode gate:** the server must refuse check-in, break and check-out for users whose `attendanceMode()` is `biometric`. Today `AttendanceController::checkIn()` does not appear to check this (it only passes the mode to the page), so it needs to be added for the API, and probably for the web too.
-- **Location:** GPS is captured and shown, not enforced. A check-in outside the geofence is flagged (`flagIfOutsideGeofence`), not rejected.
+  - `checkOut()`: from `checked_in` or `on_break`. If on a break, the open break is closed first and logged as a correction, never left open. A manual check-out also checks the passenger out of the matching trip (`resolveTripFanOut()`).
+- **Idempotency:** every write takes a client-generated `idempotency_key`. A repeated key returns the original event. This is what makes the offline retry queue (§8) safe.
+- **Mode gate:** `attendanceMode()` (department setting or user override, default `biometric`) is passed to the web page, but the server no longer uses it to refuse anything. Decide in §14 whether biometric users may use break and check-out. If not, add the check on the server for web and API together.
+- **Location:** GPS is required on break and check-out, and shown, not enforced. A check-out outside the geofence is flagged (`flagIfOutsideGeofence`), not rejected.
 
 ## 7. Data shapes (draft)
 
@@ -486,7 +518,7 @@ Field names above are a draft. Confirm them against the actual columns in `trips
 }
 ```
 
-All fields except the idempotency key are optional, matching the web validation.
+`latitude` and `longitude` are required. The other fields are optional, matching the web validation. The app should always send `idempotency_key`, and `event_time` set to the moment of the tap, so a queued check-in sent later keeps the real time.
 
 ---
 
@@ -497,7 +529,7 @@ Drivers often have weak signal. v1 does **not** support full offline use, but it
 1. Save each check-in/out/no-show locally with a generated `idempotency_key` (UUID) before sending.
 2. Send it. On success, remove it from the queue.
 3. On network failure, keep it in the queue and retry when the app is open or the network returns.
-4. The server must treat a repeated `idempotency_key` as "already done" and return the original result. **This is a backend change and must be added with the API.** The current `checkIn` only checks status, so a retry after a timeout would return "already checked in" as an error, which the app must handle as success.
+4. The server must treat a repeated `idempotency_key` as "already done" and return the original result. **Half of this exists:** the models already return the existing event for a repeated key (`TripPassenger::createPassengerEvent()`, `AttendanceRecord::findByIdempotencyKey()`). But `PassengerAttendanceService::checkIn()` checks the passenger's status *before* it reaches the model, so a retry after a timeout still gets "already checked in". The API must look up the key first and return the original event. Until then, the app must treat "already checked in" as success.
 5. Show a visible "pending sync" badge on passengers with queued actions.
 
 ---
@@ -506,11 +538,13 @@ Drivers often have weak signal. v1 does **not** support full offline use, but it
 
 | Event | Recipient | Source |
 |---|---|---|
-| Trip request needs approval | approvers + department head | `TripNotifier` (new request) |
-| Trip approved, no vehicle | Logistics (not mobile in v1) | `TripNotifier` |
-| Vehicle assigned / changed | requester, assigned driver | `TripNotifier` (vehicle assigned) |
-| Trip cancelled | requester, driver | `TripNotifier` (cancelled) |
-| Request approved / rejected | requester | `TripNotifier` |
+| Trip request needs approval (also after an Excel import) | approvers + department head | `TripNotifier::requested()`, `imported()` |
+| Trip approved, no vehicle | Users with `assign-vehicles` (not mobile in v1) | `TripNotifier::needVehicles()` |
+| Vehicle assigned / changed | requester, assigned driver | `TripNotifier::vehicleAssigned()` |
+| Trip cancelled | requester, driver | `TripNotifier::cancelled()` |
+| Request approved / rejected | requester | `TripStatusUpdated`, sent by `TripStateService::approve()`, `bulkApprove()`, `reject()` |
+| Vehicle assigned, for passengers | passengers on the trip | **Not sent today** (only the requester is told). Decide in §14 |
+| Complaint status changed | submitter | **Not sent today** (§4.3A) |
 
 Implementation:
 - Add a push channel to the existing notifications, or a listener on `TripNotifier` that sends to all `device_tokens` of recipients.
@@ -549,21 +583,21 @@ Implementation:
 | 2. Backend trips | Trip list/detail, start/complete, check-in/out/no-show with idempotency, tests | API complete for drivers |
 | 3. Mobile skeleton | Expo project, login, secure storage, API client, role-based tabs | Installable dev build |
 | 4. Driver screens | Today's trips, trip detail, check-in/out queue, start/complete, history | Driver flow works end-to-end |
-| 5. Employee screens | My trips, detail, history | Employee flow |
+| 5. Employee screens | My trips, detail, history, own check-in/out, attendance card, trip request | Employee flow |
 | 6. Approvals | Pending list, approve/reject | Approver flow |
 | 7. Push | Token registration, notifications from `TripNotifier` | Push working on test devices |
-| T0. Vendor integration (NITS) | Confirm fields and rate limits (§4A.13). Backend client, `tracker_device_number` on vehicles, scheduled poll, mapping into `vehicle_locations`, masked logging | Live positions for vehicles with a tracker |
-| T1. Tracking backend | `vehicle_locations` table, ingest endpoint with rules in §4A.5, `vehicles.last_*`, permissions in seeder, tests | Points stored and deduplicated |
-| T2. Web live map | Inertia page with Leaflet, active vehicles, trail, route stops (§4A.10) | Managers see live vehicles on the web |
-| T3. Driver background sending (fallback) | Expo Location, foreground service (Android), offline batching (§4A.9), only for vehicles without a vendor tracker | Phone sends points during a real trip |
-| T4. Alerts | Silent, stopped, off-route alerts via `TripNotifier` and scheduled command (§4A.8) | Alerts reach managers in pilot |
-| T5. Employee and driver view | `track-trip-vehicle` permission, live vehicle map on the trip inside the window (§4A.7) | Employees and drivers see their vehicle |
-| T6. Realtime (optional) | Laravel Reverb and `VehicleLocationUpdated` broadcast (§4A.6) | Map updates in about 1 second |
+| T0. Vendor integration (NITS) | **Done.** Client, per-zone accounts, `tracker_device_number`, poll every minute, mapping into `vehicle_locations`, masked logging. Rate limits still to confirm (§4A.13) | Live positions for vehicles with a tracker |
+| T1. Tracking backend | **Done for vendor points.** `vehicle_locations`, `vehicles.last_*`, ingest rules, permissions in seeder. The phone ingest endpoint belongs to T3 | Points stored and deduplicated |
+| T2. Web live map | **Done.** `/vehicles-tracking` with trails, search and filters (§4A.10) | Managers see live vehicles on the web |
+| T3. Driver background sending (fallback) | **Not in v1.** Expo Location, foreground service (Android), offline batching (§4A.9), only for vehicles without a vendor tracker | Phone sends points during a real trip |
+| T4. Alerts | Not started. Silent, stopped, off-route alerts via `TripNotifier` and scheduled command (§4A.8) | Alerts reach managers in pilot |
+| T5. Employee and driver view | **Done on the web** (Track button, 30-minute window, §4A.7). In the app: the `/api/v1` endpoint and the map screen, part of phases 2 and 4–5. Next stop and ETA not built | Employees and drivers see their vehicle |
+| T6. Realtime (optional) | Not started. Laravel Reverb and `VehicleLocationUpdated` broadcast (§4A.6) | Map updates in about 1 second |
 | C1. Complaints | Employee file/list/detail (§4.3A), status-change push to the submitter | Employees file and track complaints in the app |
 | 8. Pilot | Internal Play track, 5–10 drivers, one week | Bug list, go/no-go |
 | 9. Release | Play Store production, runbook, support contact | Live |
 
-Rough effort for one developer with Laravel and React experience: phases 1–2 about 2 weeks, phases 3–4 about 3 weeks, phases 5–7 about 3 weeks, pilot and release about 2 weeks. Treat these as estimates to refine after phase 0.
+Rough effort for one developer with Laravel and React experience: phases 1–2 about 2 weeks (including moving shared logic out of the web controllers), phases 3–4 about 3 weeks, phases 5–7 about 3 weeks, pilot and release about 2 weeks. Treat these as estimates to refine after phase 0.
 
 ---
 
@@ -581,38 +615,46 @@ Rough effort for one developer with Laravel and React experience: phases 1–2 a
 
 1. Which users get the app first: drivers only, or drivers and approvers together?
 2. Should employees see the driver's name and phone number?
-3. **Resolved:** employees check themselves in. The web app already allows this for `self_service` users, and it also marks their pickup as boarded. Drivers still check in passengers from the trip screen. Open follow-up: should the mobile app let an employee check in for a pickup even when the driver has already marked them (the current web flow already links to the existing event)?
-4. Should check-in require GPS, or is it optional?
+3. **Resolved (by the code):** passengers check themselves in and out on the trip, while it is in progress (`capture-own-trip-attendance`), and that is also what opens their attendance day on a counted trip. Drivers still check in passengers from the trip screen. There is no separate attendance check-in.
+4. **Resolved (by the code):** GPS is required for passenger check-in/out, break and day check-out.
 5. Is offline use required for v1, or is the retry queue enough?
-6. Which permission should drive the check-in screen: `capture-passenger-attendance` (used by the routes today) or `check-in-trips` / `check-out-trips` (defined in the seeder but not used by the routes)? Pick one and align the seeder and routes.
+6. **Resolved (by the code):** both are used, for different things. `capture-passenger-attendance` (and `capture-own-trip-attendance` for one's own row) drives passenger check-in/out. `check-in-trips` / `check-out-trips` let the assigned driver start and complete the trip.
 7. Who owns the production API host and the Play Console account?
 8. Target Android versions and the mix of devices in use.
-9. **Tracking source:** partly answered. An existing NITS API is in use (§4A.13), so C is the main source. Still open: which vehicles have a tracker and a `device_number`, and whether vehicles without one need the phone fallback (A) or new hardware (B).
-16. **NITS details:** the questions in §4A.13 (field list, units, timezone, update rate, latest-position call, rate limit, uptime, terms, dedicated account).
-10. **Tracking retention:** how long are raw GPS points kept, and who may view a driver's trail?
-11. **Who sees live positions:** only transport managers and logistics, or also management and employees (employees on their own trip only, as proposed in §4A.7)?
-12. **Map provider:** OpenStreetMap tiles, or Google Maps (needs API key and billing)?
-13. **Tracking window:** is 30 minutes before the scheduled start, until completion, the right window for employees and drivers?
+9. **Tracking source:** NITS (C) is built and in use. Still open: which vehicles have a tracker and a `tracker_device_number` entered, and whether vehicles without one need the phone fallback (A) or new hardware (B).
+10. **Tracking retention:** how long are raw GPS points kept (no clean-up runs today), and who may view a driver's trail?
+11. **Who sees live positions:** built as transport managers, management and admins (all vehicles), and employees and drivers (their own trip only, §4A.7). Confirm with management.
+12. **Map provider for the app:** the web uses OpenStreetMap. In the app, Google Maps (key needed, free up to a limit) or OpenStreetMap tiles?
+13. **Tracking window:** built as 30 minutes before the scheduled start, until the trip ends. Is that right for employees and drivers?
 14. **Complaint anonymity:** what exactly is hidden when someone files anonymously, and may management see the submitter? The app's wording depends on this.
 15. **Complaint priority and emergency contact:** should employees set priority at all, and what emergency contact should show for `safety` complaints?
+16. **NITS details:** the open questions in §4A.13 (update rate, latest-position call, rate limit, speed and heading, meaning of "No Record Found", uptime, terms, dedicated accounts).
+17. **Resolved (2026-12-20):** yes, employees request trips from the app in v1 (§4.2). Single-day requests first; recurring (date range) requests later.
+18. **Attendance mode:** should users whose `attendanceMode()` is `biometric` see break and day check-out in the app? The server doesn't block them today (§6.4).
+19. **More notifications:** should passengers (not only the requester) get a notification when a vehicle is assigned? It is not sent today (§9). (The requester is already notified on approve and reject.)
 
 ---
 
 ## 15. Checklist before coding
 
 - [ ] Open questions in §14 answered
-- [ ] Permission used for attendance decided (§14.6)
-- [ ] Server-side mode gate for attendance writes added (§6.4), with a test for a biometric user
-- [ ] Attendance plan status updated (it says "not yet implemented")
-- [ ] NITS record fields and update rate confirmed from one successful call with data (§4A.13)
-- [ ] NITS credentials stored in `.env`, not in code or the app; logs masked
-- [ ] Which vehicles have a tracker and a `device_number` (for `vehicles.tracker_device_number`)
-- [ ] Map provider chosen (§14.12)
+- [x] Permission used for attendance decided (§14.6, resolved by the code)
+- [ ] Attendance mode decided (§14.18); if biometric users are blocked, the server check added with a test
+- [ ] Attendance plan updated (it still says "not yet implemented" and describes the old separate check-in)
+- [x] NITS record fields confirmed from a live response (§4A.13)
+- [ ] NITS update rate and rate limit confirmed (§4A.13)
+- [x] NITS credentials in `.env` or per zone in the database, never in the app; logs masked
+- [ ] Which vehicles have a tracker, with `vehicles.tracker_device_number` filled in
+- [ ] Map provider for the app chosen (§14.12)
 - [ ] Tracking retention and privacy text agreed with management (§4A.11)
-- [ ] `view-vehicle-tracking`, `send-vehicle-location` and `track-trip-vehicle` added to `RolePermissionSeeder`, deployed with `permissions:update`
-- [ ] Tracking window agreed (§14.13)
+- [x] `view-vehicle-tracking` and `track-trip-vehicle` in `RolePermissionSeeder` (`send-vehicle-location` only if phone sending is built)
+- [ ] Tracking window confirmed (§14.13)
+- [x] Trip requests in the app decided (§14.17: yes)
 - [ ] Complaint anonymity wording and emergency contact agreed (§14.14–15)
 - [ ] Status-change notification to complaint submitters added (§4.3A)
+- [x] Trip state rules moved out of `TripStateController` into `TripStateService` (2026-12-20)
+- [x] Passenger attendance rules moved out of `TripPassengerController` into `PassengerAttendanceService` (2026-12-20)
+- [x] Trip vehicle location moved out of `TripVehicleLocationController` into `TripVehicleLocationService` (2026-12-20)
 - [ ] Sanctum added in a branch, tests passing
 - [ ] Production API host and TLS confirmed
 - [ ] Play Console account created

@@ -18,9 +18,6 @@ use Inertia\Response;
  */
 class VehicleLocationController extends Controller implements HasMiddleware
 {
-    /** A position older than this is shown as stale */
-    public const STALE_AFTER_MINUTES = 10;
-
     /** Default and largest trail window, in minutes */
     public const TRAIL_MINUTES = 60;
 
@@ -34,7 +31,7 @@ class VehicleLocationController extends Controller implements HasMiddleware
     public function page(): Response
     {
         return Inertia::render('vehicles/tracking', [
-            'staleAfterMinutes' => self::STALE_AFTER_MINUTES,
+            'staleAfterMinutes' => Vehicle::LOCATION_STALE_AFTER_MINUTES,
             'zones' => Zone::selectableBy()->map(fn (Zone $z) => [
                 'id' => $z->id,
                 'name' => $z->name,
@@ -62,7 +59,7 @@ class VehicleLocationController extends Controller implements HasMiddleware
                 'longitude' => (float) $v->last_longitude,
                 'speed_kmh' => $v->last_speed_kmh !== null ? (float) $v->last_speed_kmh : null,
                 'last_location_at' => $v->last_location_at->toIso8601String(),
-                'is_stale' => $v->last_location_at->lt(now()->subMinutes(self::STALE_AFTER_MINUTES)),
+                'is_stale' => $v->last_location_at->lt(now()->subMinutes(Vehicle::LOCATION_STALE_AFTER_MINUTES)),
             ])->values(),
             'generated_at' => now()->toIso8601String(),
         ]);

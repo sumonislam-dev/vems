@@ -1,0 +1,323 @@
+# VEMS Mobile App: Development Guide
+
+Status: **Not started.** No API or mobile code exists yet (checked 2026-12-20).
+
+This guide explains **how to build** the app: tools, setup, folder layout, and the order of work. **What** the app does (scope, endpoints, business rules, open questions) is in [MOBILE_APP_PLAN.md](MOBILE_APP_PLAN.md). Read the plan first. If the two documents disagree, fix the plan, because it is the source of truth for scope.
+
+---
+
+## 1. Summary
+
+- **One app** for employees and drivers. After login, the screens shown depend on the user's permissions.
+- **React Native + Expo (TypeScript)**, because the team already writes React 19 and TypeScript.
+- **Laravel backend stays the same system.** We add a JSON API (`/api/v1`) with **Sanctum** token login next to the existing Inertia web routes.
+- **No business rules in the app.** The app shows data and sends actions. The server decides what is allowed.
+- **Android first**, iOS later from the same code.
+
+---
+
+## 2. Where things stand
+
+| Area | State | Notes |
+|---|---|---|
+| JSON API for mobile | Missing | No `routes/api.php`, no Sanctum. The `/api/*` routes in `routes/web.php` are session-only helpers for the web pages. |
+| Roles and permissions | Ready | `employee` and `driver` already have the permissions the app needs (`RolePermissionSeeder`). |
+| Trip state changes | Ready, shared | `TripStateService` (`approve`, `bulkApprove`, `reject`, `start`, `complete`, `cancel`, `cancelSeries`), called by `TripStateController`. Ready for the API. |
+| Passenger check-in/out/no-show | Ready, shared | `PassengerAttendanceService` (`checkIn`, `checkOut`, `markNoShow`, `correctEvent`), called by `TripPassengerController`. Ready for the API. |
+| Employee attendance | Ready (web) | Follows trips (`TripDayAttendance`): checking in on a counted trip opens the day. Break and day check-out in `AttendanceController`. Already accepts `idempotency_key`. |
+| Complaints | Ready (web) | `TripFeedbackController`, `TripFeedbackStateController`. |
+| Vehicle GPS | Ready (web) | NITS vendor API (`app/Services/VehicleTracking/`), `vehicle_locations` table, fleet map, `GET /trips/{trip}/vehicle-location`. The phone does **not** need to send GPS for vehicles with a tracker. |
+| Notifications | Ready (in-app only) | `TripNotifier` writes database notifications. No push yet. |
+
+The plan was brought up to date with the code on 2026-12-20 (tracking built, attendance now follows trips, permission questions resolved).
+
+---
+
+## 3. Technology stack
+
+### Mobile
+
+| Need | Choice | Why |
+|---|---|---|
+| Framework | **Expo** (latest stable SDK) + React Native + TypeScript | Same language as the web app. Expo handles builds, updates and push. |
+| Navigation | **Expo Router** | File-based routes, similar to `resources/js/pages/`. |
+| Server data | **TanStack Query** | Caching, loading and error states, refetch on focus, retries. |
+| HTTP | **axios** (or `fetch` wrapper) | One client with base URL, token header and 401 handling. |
+| Token storage | **expo-secure-store** | Encrypted storage. Never put the token in AsyncStorage. |
+| Small app state | **Zustand** | Logged-in user and permissions. Don't add Redux. |
+| Forms | **react-hook-form** + **zod** | Trip request and complaint forms. |
+| Styling | **NativeWind** | Tailwind classes, the same as the web app. |
+| Maps | **react-native-maps** | Vehicle position on the trip. |
+| Push | **expo-notifications** | Expo Push service (sends to FCM on Android, APNs on iOS). |
+| Offline retry queue | **AsyncStorage** (or expo-sqlite later) | Queued check-in/out when there is no signal. |
+| Device ID / version | **expo-application**, **expo-device** | Send `X-App-Version` and device ID with each request. |
+| QR scan (optional) | **expo-camera** | Fast passenger check-in later. |
+| Build and release | **EAS Build**, **EAS Update** | Cloud builds of APK/AAB, and updates for JavaScript-only changes. |
+| Tests | **Jest** + **React Native Testing Library** | API client, queue, and key screens. |
+
+### Backend (this repo)
+
+| Need | Choice |
+|---|---|
+| Token auth | **Laravel Sanctum** personal access tokens (`php artisan install:api`) |
+| Response shape | **API Resources** (`app/Http/Resources/Api/V1/`) |
+| Validation | **Form Requests**, reused from the web where they already exist |
+| Authorization | Existing `permission:*` middleware + model scopes (`Trip::scopeVisibleTo()`) |
+| Push sending | `device_tokens` table + an Expo push notification channel (for example `laravel-notification-channels/expo`) |
+| Tests | **Pest** feature tests in `tests/Feature/Api/V1/` |
+
+---
+
+## 4. Repository layout
+
+The backend API lives in this repo. The mobile app lives in a `mobile/` folder in the same repo, so API changes and app changes can go in one pull request.
+
+```
+vems/
+  app/Http/Controllers/Api/V1/     # thin API controllers
+  app/Http/Resources/Api/V1/       # JSON shapes
+  app/Actions/ or app/Services/    # shared logic used by web AND API
+  routes/api.php                   # /api/v1 routes
+  tests/Feature/Api/V1/            # API tests
+  mobile/                          # Expo app (own package.json, own node_modules)
+```
+
+The `mobile/` folder must stay separate from the web build:
+
+- Add `'mobile'` to `ignores` in the root `eslint.config.js`. The app gets its own ESLint config.
+- Add `mobile` to `.prettierignore` (the app has its own Prettier config).
+- Root `tsconfig.json` already includes only `resources/js/**`, so no change is needed there.
+- Do not use npm workspaces. Run `npm install` inside `mobile/` on its own.
+
+---
+
+## 5. Developer setup (Windows)
+
+1. **Node.js** LTS (the same one the web app uses is fine).
+2. **Android Studio** with an emulator (Pixel, recent Android), or a real Android phone with USB debugging.
+3. **Expo account** (free), for EAS Build and push.
+4. Install the EAS CLI: `npm install -g eas-cli`, then `eas login`.
+
+### Let the phone reach your local Laravel
+
+A phone or emulator cannot use `localhost` on your PC.
+
+- Start Laravel on all interfaces: `php artisan serve --host=0.0.0.0 --port=8000`.
+- **Android emulator:** use `http://10.0.2.2:8000`.
+- **Real phone on the same Wi-Fi:** use your PC's LAN IP, for example `http://192.168.1.20:8000`. Allow port 8000 in Windows Firewall.
+- Keep `composer dev` (or `php artisan queue:listen`) running, since notifications go through the queue.
+
+Put the API URL in `mobile/.env` as `EXPO_PUBLIC_API_URL`. Never put secrets in the app. Anything in the app bundle can be read by users.
+
+---
+
+## 6. Backend: step by step
+
+Do these on a feature branch, with tests for each step.
+
+### 6.1 Install Sanctum and the API routes
+
+```bash
+php artisan install:api
+```
+
+This installs Sanctum, adds the `personal_access_tokens` migration, creates `routes/api.php` and registers it in `bootstrap/app.php`. Then:
+
+- Add the `HasApiTokens` trait to `App\Models\User`.
+- Set token expiry (for example 30 days) in `config/sanctum.php` (`expiration`, in minutes), or per token in `createToken()`.
+
+### 6.2 Route skeleton
+
+```php
+// routes/api.php
+Route::prefix('v1')->name('api.v1.')->group(function () {
+    Route::post('auth/login', [AuthController::class, 'login'])
+        ->middleware('throttle:6,1')->name('auth.login');
+
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::post('auth/logout', [AuthController::class, 'logout']);
+        Route::get('auth/me', [AuthController::class, 'me']);
+        Route::post('devices', [DeviceController::class, 'store']);
+
+        Route::get('trips', [TripController::class, 'index']);
+        Route::get('trips/{trip}', [TripController::class, 'show']);
+        // ... the rest of MOBILE_APP_PLAN.md §6.2
+    });
+});
+```
+
+API controllers declare `permission:*` middleware with `HasMiddleware`, exactly like the web controllers.
+
+### 6.3 Login
+
+Use the same rules as the web login (`App\Http\Requests\Auth\LoginRequest`):
+
+- `login` can be a **username or email**.
+- Only users with `status = active` can log in.
+- Rate-limit failed attempts.
+
+On success, return a token plus the same user, roles and permissions the web gets from `HandleInertiaRequests`. Name each token after the device (`$user->createToken($deviceName)`) so a user can be logged out of one phone.
+
+When a user is deactivated, delete their tokens (`$user->tokens()->delete()`) so the app logs out on the next request.
+
+### 6.4 Move shared logic out of web controllers (important)
+
+Today some rules live inside web controllers as `protected` methods. The API must not copy them. Move them into services or actions first, call them from the web controller, check the web tests still pass, and only then call them from the API.
+
+| Logic | Lives in now | Move to (suggestion) |
+|---|---|---|
+| Start / complete / approve / reject / cancel | `TripStateController` | **Done:** `App\Services\TripStateService` |
+| Passenger check-in/out/no-show and their checks (`authorizeAttendanceAction`, `ensureTripAcceptsAttendance`, ...) | `TripPassengerController` | **Done:** `App\Services\PassengerAttendanceService` |
+| Employee attendance | `AttendanceController` + `TripDayAttendance` | Keep `TripDayAttendance`; move the remaining controller logic next to it |
+| Trip request | `TripCreator` | Already shared, use it as it is |
+| Complaints | `TripFeedbackController` | `App\Services\ComplaintService` |
+| Vehicle position for a trip | `TripVehicleLocationController` | **Done:** `App\Services\VehicleTracking\TripVehicleLocationService` (returns the JSON array as is) |
+
+This is the step most likely to be skipped, and skipping it is the most likely way to cause bugs later.
+
+### 6.5 API rules
+
+- **JSON always.** API routes must return JSON errors (401, 403, 404, 422), never a redirect or an HTML page.
+- **Dates** in ISO 8601 with the Dhaka offset, for example `2026-12-20T07:30:00+06:00`.
+- **Lists** are paginated (`per_page` max 50).
+- **Idempotency:** every write the app can retry (check-in/out, no-show, start, complete) accepts an `idempotency_key`. A repeated key returns the first result, not an error. The models already store and match the key for passenger and attendance events, but the passenger check-in controller checks status first, so the API must look up the key before the status check (plan §8). Trip start/complete need it added.
+- **Version check:** the app sends `X-App-Version`. Add a middleware that returns `426` when the version is too old.
+- **Resources only.** Never return a model directly, which would leak hidden columns.
+- **No private documents** (NID, licence scans) in the API.
+
+### 6.6 Push notifications
+
+1. Migration: `device_tokens` (`user_id`, `token` unique, `platform`, `last_seen_at`).
+2. `POST /api/v1/devices` saves or refreshes the token after login. `auth/logout` deletes it.
+3. Add the Expo channel to the notifications `TripNotifier` sends, next to `database`. Recipients stay the same (`NotificationRecipients::withPermission()`).
+4. Delete a token when Expo reports it is invalid.
+
+### 6.7 Permissions
+
+If the API needs a new permission, add it to `RolePermissionSeeder` only, and deploy with `php artisan permissions:update`. Never create permissions in a migration.
+
+### 6.8 Tests
+
+One Pest file per controller in `tests/Feature/Api/V1/`. For each endpoint, cover: success, 401 without a token, 403 without the permission, 403 for a driver on **another** driver's trip, 422 for invalid input, and a repeated `idempotency_key`.
+
+---
+
+## 7. Mobile app: step by step
+
+### 7.1 Create the project
+
+```bash
+npx create-expo-app@latest mobile --template default
+cd mobile
+npx expo install expo-secure-store expo-notifications expo-device expo-application react-native-maps @react-native-async-storage/async-storage
+npm install @tanstack/react-query axios zustand react-hook-form zod
+```
+
+Set up NativeWind by following its Expo install guide.
+
+### 7.2 Folder layout
+
+```
+mobile/
+  app/                          # Expo Router screens
+    _layout.tsx                 # providers: QueryClient, auth gate
+    (auth)/login.tsx
+    (tabs)/_layout.tsx          # tabs shown by permission
+    (tabs)/home.tsx             # today: attendance card (employee) / today's trips (driver)
+    (tabs)/trips.tsx
+    (tabs)/complaints.tsx
+    (tabs)/notifications.tsx
+    (tabs)/profile.tsx
+    trips/[id].tsx              # trip detail, passengers, map
+    trips/new.tsx               # trip request (employee)
+  src/
+    api/client.ts               # axios instance: base URL, Bearer token, X-App-Version, 401 → logout
+    api/endpoints/*.ts          # one file per resource: trips.ts, attendance.ts, ...
+    api/types.ts                # hand-written, mirrors the API Resources
+    auth/store.ts               # Zustand: user, roles, permissions
+    auth/can.ts                 # can('check-in-trips'), same idea as useCan() on the web
+    queue/                      # offline retry queue for check-in/out
+    push/register.ts            # get the Expo push token, POST /devices
+    components/                 # shared UI
+```
+
+### 7.3 Rules for app code
+
+- **Permissions decide the screens.** Use `can()` to show tabs and buttons. Hiding a button is for usability only. The server still checks.
+- **No business rules in the app.** The app doesn't decide whether a trip can start. It sends the request and shows the server's message on 403/422.
+- **Every write gets an `idempotency_key`** (a UUID made when the user taps, not when the request is sent).
+- **Show dates in Asia/Dhaka.** Parse the ISO strings from the API. Don't use the phone's time zone setting for business times.
+- **401 from any request** → clear the token and go to login.
+
+### 7.4 Screen order (minimal MVP)
+
+Build in this order. Each step should work end to end against the real API before moving on.
+
+1. Login, logout, keep me logged in (token in secure store).
+2. Profile / me, and permission-based tabs.
+3. **Driver:** today's trips → trip detail with passengers → start / complete.
+4. **Driver:** passenger check-in / check-out / no-show, with the retry queue.
+5. **Employee:** my trips (upcoming and past) → trip detail → check in and out of my own trip while it is in progress.
+6. **Employee:** today's attendance card (status, break, day check-out). No check-in button: the trip check-in opens the day.
+7. **Employee:** request a trip (no vehicle; Logistics assigns one later). Decided yes on 2026-12-20 (plan §14.17). Single-day first.
+8. **Both:** track the vehicle on the trip map (`track-trip-vehicle`), polling every 15 seconds.
+9. **Both:** complaints (file, list, detail).
+10. **Both:** notifications list, then push notifications.
+
+Approvals for department heads (plan §4.3) can come after this list.
+
+### 7.5 Offline retry queue
+
+Only for passenger check-in/out/no-show (and attendance if needed):
+
+1. Save the action in the queue with its `idempotency_key`.
+2. Try to send it. On success, remove it.
+3. On a network error, keep it and retry when the network returns or the app opens.
+4. Show a "waiting to sync" badge on that passenger.
+5. If the server says the action was already done, treat it as success.
+
+---
+
+## 8. Builds and release
+
+### EAS profiles (`mobile/eas.json`)
+
+| Profile | Output | Use |
+|---|---|---|
+| `development` | Dev client APK | Daily development on a phone, with fast refresh |
+| `preview` | APK | Send to testers and pilot drivers directly |
+| `production` | AAB | Upload to Google Play |
+
+Each profile sets its own `EXPO_PUBLIC_API_URL` (local, staging, production).
+
+```bash
+eas build --profile preview --platform android      # tester APK
+eas build --profile production --platform android   # Play Store AAB
+eas update --branch production                      # JavaScript-only fix, no store review
+```
+
+Native changes (new native packages, permissions, app icon) need a new store build. JavaScript and asset changes can go out with `eas update`.
+
+### Before the first release
+
+- Production API on HTTPS (see `docs/DEPLOYMENT.md`; the queue worker must run for push).
+- Google Play developer account (one-time fee), privacy policy URL, data safety form.
+- App name, icon, splash screen, package name (for example `org.rscbd.vems`, which can't be changed after publishing).
+- Pilot with 5–10 drivers on the internal testing track for one week. Add a mobile section to `docs/UAT_CHECKLIST.md`.
+
+---
+
+## 9. Definition of done for the MVP
+
+- [ ] Plan (`MOBILE_APP_PLAN.md`) updated: tracking sections and open questions in §14
+- [ ] Sanctum installed, login/logout/me working, tests passing
+- [x] Trip state rules moved out of `TripStateController` (`TripStateService`), web tests still passing
+- [x] Passenger attendance rules moved out of `TripPassengerController` (`PassengerAttendanceService`)
+- [x] Trip vehicle location moved out of `TripVehicleLocationController` (`TripVehicleLocationService`)
+- [ ] Driver endpoints (trips, start/complete, passenger attendance) with idempotency and tests
+- [ ] Employee endpoints (my trips, attendance, trip request, vehicle location, complaints) with tests
+- [ ] Push: `device_tokens`, Expo channel on `TripNotifier`
+- [ ] Expo app: login, permission-based tabs, all screens in §7.4
+- [ ] Retry queue tested in airplane mode
+- [ ] Preview APK tested by pilot drivers
+- [ ] Production build on Google Play

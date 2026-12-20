@@ -1,11 +1,15 @@
 <?php
 
+use App\Exceptions\TripActionException;
 use App\Models\Trip;
 use App\Models\User;
 use App\Models\Vehicle;
+use App\Services\TripStateService;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
  * Seed the permissions TripStateController's middleware checks.
@@ -585,4 +589,66 @@ it('tells the trip page which trip in progress is blocking the start', function 
     // The running trip itself isn't blocked by anything
     $this->actingAs($manager)->get("/trips/{$running->id}")
         ->assertInertia(fn ($page) => $page->where('vehicleBusyWith', null));
+});
+
+/*
+ * TripStateService is shared by the web controller and the mobile API, so
+ * these call it directly, with no HTTP request, the way the API will.
+ */
+
+it('starts and completes a trip through the service, without an HTTP request', function () {
+    seedTripStatePermissions();
+    $driver = makeTripStateUser('service-driver-1');
+    $driver->givePermissionTo(['check-in-trips', 'check-out-trips']);
+    $vehicle = makeStateVehicle(['driver_id' => $driver->id]);
+    $trip = makeStateTrip(['status' => 'approved', 'vehicle_id' => $vehicle->id]);
+    $this->actingAs($driver);
+
+    $service = app(TripStateService::class);
+
+    $service->start($trip, $driver, ['odometer_start' => 100]);
+    expect($trip->fresh()->status)->toBe('in_progress');
+
+    $service->complete($trip->fresh(), $driver, ['odometer_end' => 150]);
+    expect($trip->fresh()->status)->toBe('completed');
+});
+
+it('refuses a start through the service with a TripActionException that carries the reason', function () {
+    seedTripStatePermissions();
+    $manager = makeTripStateUser('service-manager-1');
+    $manager->givePermissionTo('edit-trips');
+    $trip = makeStateTrip(['status' => 'approved']);
+    $this->actingAs($manager);
+
+    expect(fn () => app(TripStateService::class)->start($trip, $manager, []))
+        ->toThrow(TripActionException::class, 'Assign a vehicle before starting the trip.');
+
+    expect($trip->fresh()->status)->toBe('approved');
+});
+
+it('validates the odometer through the service', function () {
+    seedTripStatePermissions();
+    $manager = makeTripStateUser('service-manager-2');
+    $manager->givePermissionTo('edit-trips');
+    $trip = makeStateTrip(['status' => 'approved', 'vehicle_id' => makeStateVehicle()->id]);
+    $this->actingAs($manager);
+
+    expect(fn () => app(TripStateService::class)->start($trip, $manager, ['odometer_start' => 'abc']))
+        ->toThrow(ValidationException::class);
+
+    expect($trip->fresh()->status)->toBe('approved');
+});
+
+it('refuses a start through the service to a driver not assigned to the trip vehicle', function () {
+    seedTripStatePermissions();
+    $assignedDriver = makeTripStateUser('service-driver-2');
+    $otherDriver = makeTripStateUser('service-driver-3');
+    $otherDriver->givePermissionTo('check-in-trips');
+    $trip = makeStateTrip(['status' => 'approved', 'vehicle_id' => makeStateVehicle(['driver_id' => $assignedDriver->id])->id]);
+    $this->actingAs($otherDriver);
+
+    expect(fn () => app(TripStateService::class)->start($trip, $otherDriver, []))
+        ->toThrow(HttpException::class);
+
+    expect($trip->fresh()->status)->toBe('approved');
 });
