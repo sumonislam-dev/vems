@@ -161,7 +161,7 @@ Transport managers and logistics staff see where each vehicle is now, and where 
 | Ingest rules | `VehicleLocationRecorder` (dedupe, future and speed checks, snapshot only moves forward) |
 | Polling | `vems:poll-vehicle-locations`, every minute, fetching the last 15 minutes per vehicle |
 | Web fleet map | `/vehicles-tracking` page (`vehicles/tracking.tsx`), JSON from `/vehicles-locations` and `/vehicles-locations/{vehicle}/trail` (last 60 minutes at most), permission `view-vehicle-tracking` |
-| Trip vehicle for passengers and driver | `GET /trips/{trip}/vehicle-location` (`TripVehicleLocationController`), permission `track-trip-vehicle`, returns last position, `is_stale` (older than 10 minutes) and the route's stops |
+| Trip vehicle for passengers and driver | `GET /trips/{trip}/vehicle-location` (`TripVehicleLocationController`, rules in `TripVehicleLocationService`), permission `track-trip-vehicle`, returns last position, `is_stale` (older than 10 minutes) and the route's stops |
 
 **Not built:**
 
@@ -252,7 +252,7 @@ Start with polling. Move to Reverb when the map page is in daily use and the 10�
 
 Logistics is not a separate role: `assign-vehicles` belongs to `transport-manager`, which already has `view-vehicle-tracking`.
 
-**Window (built, 30 minutes):** employees and drivers see the position from 30 minutes before the scheduled start (`TripVehicleLocationController::WINDOW_BEFORE_MINUTES`) while the trip is `approved`, `assigned` or `in_progress`. Otherwise the endpoint returns `available: false` with a reason (`no_vehicle`, `not_approved`, `trip_closed`, ...). The business still needs to confirm the 30 minutes (§14).
+**Window (built, 30 minutes):** employees and drivers see the position from 30 minutes before the scheduled start (`TripVehicleLocationService::WINDOW_BEFORE_MINUTES`) while the trip is `approved`, `assigned` or `in_progress`. Otherwise the endpoint returns `available: false` with a reason (`no_vehicle`, `not_approved`, `trip_closed`, ...). The business still needs to confirm the 30 minutes (§14).
 
 **Employees and drivers do not see the trail.** They see the current position and the trip's route and stops only. Trails stay with users who have `view-vehicle-tracking`. This is the main privacy limit in this design.
 
@@ -342,7 +342,7 @@ The live map page on the web app is built: `/vehicles-tracking`, Leaflet, a mark
 - `routes/api.php` with a `v1` prefix and `auth:sanctum` middleware.
 - Add `app/Http/Controllers/Api/V1/` controllers. Each one is thin: validate, check permission, call the same model methods the web controllers call, return a Resource.
 - Add API Resources (`app/Http/Resources/Api/V1/`) so responses have stable shapes independent of Inertia props.
-- Move logic that sits in web controllers (the trip vehicle location query in `TripVehicleLocationController`) into shared services or model methods. Do not copy it into the API controllers. Step-by-step: [MOBILE_APP_DEVELOPMENT.md](MOBILE_APP_DEVELOPMENT.md) §6.4.
+- Business logic that sat in web controllers now lives in shared services (`TripStateService`, `PassengerAttendanceService`, `TripVehicleLocationService`). API controllers call these services. Do not copy their rules into the API controllers. Step-by-step: [MOBILE_APP_DEVELOPMENT.md](MOBILE_APP_DEVELOPMENT.md) §6.4.
 - Add a `device_tokens` table (user_id, token, platform, last_seen_at) for push.
 
 ### Mobile app structure (suggested; full layout in MOBILE_APP_DEVELOPMENT.md §7.2)
@@ -406,7 +406,7 @@ Types should mirror the API Resources, the same way `resources/js/types/` mirror
 | POST | `/attendance/break-end` | End break (GPS required) | `capture-own-attendance` | `AttendanceController@breakEnd` |
 | POST | `/attendance/check-out` | Check out of the day (GPS required), optional `factory_id` / `location_name` | `capture-own-attendance` | `AttendanceController@checkOut` |
 | GET | `/attendance/history` | Own attendance records, paginated, filter by date range | `capture-own-attendance` | new (scoped to own user) |
-| GET | `/trips/{trip}/vehicle-location` | Vehicle's last position, `is_stale`, route stops; only inside the window in §4A.7 | `track-trip-vehicle` + trip visible to user (`Trip::scopeVisibleTo()`) | `TripVehicleLocationController@show` (web route exists, move the query to a shared service) |
+| GET | `/trips/{trip}/vehicle-location` | Vehicle's last position, `is_stale`, route stops; only inside the window in §4A.7 | `track-trip-vehicle` + trip visible to user (`Trip::scopeVisibleTo()`) | `TripVehicleLocationService::forUser()` (the web route returns the same JSON) |
 | GET | `/vehicles/live` | Vehicles with last position, for a manager map (only if managers get the map in the app) | `view-vehicle-tracking` | `VehicleLocationController@index` |
 | GET | `/vehicles/{vehicle}/trail?minutes=` | Points for the last N minutes (max 60) | `view-vehicle-tracking` | `VehicleLocationController@trail` |
 | GET | `/complaints/options` | Categories, and the user's trips eligible for a complaint | `create-complaints` | new (wraps `TripFeedbackController::create`) |
@@ -654,7 +654,7 @@ Rough effort for one developer with Laravel and React experience: phases 1–2 a
 - [ ] Status-change notification to complaint submitters added (§4.3A)
 - [x] Trip state rules moved out of `TripStateController` into `TripStateService` (2026-12-20)
 - [x] Passenger attendance rules moved out of `TripPassengerController` into `PassengerAttendanceService` (2026-12-20)
-- [ ] Shared logic moved out of `TripVehicleLocationController` (MOBILE_APP_DEVELOPMENT.md §6.4)
+- [x] Trip vehicle location moved out of `TripVehicleLocationController` into `TripVehicleLocationService` (2026-12-20)
 - [ ] Sanctum added in a branch, tests passing
 - [ ] Production API host and TLS confirmed
 - [ ] Play Console account created

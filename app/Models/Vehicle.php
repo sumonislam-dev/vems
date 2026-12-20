@@ -41,6 +41,9 @@ class Vehicle extends Model
     /** Statuses that mean the vehicle is out of service (see VehicleObserver::syncDowntime()) */
     public const DOWN_STATUSES = ['maintenance', 'out_of_service'];
 
+    /** A last position older than this is shown as stale on the maps */
+    public const LOCATION_STALE_AFTER_MINUTES = 10;
+
     // expiring_documents is appended only where shown (vehicles list and page)
     protected $appends = ['is_placeholder'];
 

@@ -171,7 +171,7 @@ Today some rules live inside web controllers as `protected` methods. The API mus
 | Employee attendance | `AttendanceController` + `TripDayAttendance` | Keep `TripDayAttendance`; move the remaining controller logic next to it |
 | Trip request | `TripCreator` | Already shared, use it as it is |
 | Complaints | `TripFeedbackController` | `App\Services\ComplaintService` |
-| Vehicle position for a trip | `TripVehicleLocationController` | Reuse its query, return it through a Resource |
+| Vehicle position for a trip | `TripVehicleLocationController` | **Done:** `App\Services\VehicleTracking\TripVehicleLocationService` (returns the JSON array as is) |
 
 This is the step most likely to be skipped, and skipping it is the most likely way to cause bugs later.
 
@@ -313,7 +313,7 @@ Native changes (new native packages, permissions, app icon) need a new store bui
 - [ ] Sanctum installed, login/logout/me working, tests passing
 - [x] Trip state rules moved out of `TripStateController` (`TripStateService`), web tests still passing
 - [x] Passenger attendance rules moved out of `TripPassengerController` (`PassengerAttendanceService`)
-- [ ] Shared logic moved out of `TripVehicleLocationController`
+- [x] Trip vehicle location moved out of `TripVehicleLocationController` (`TripVehicleLocationService`)
 - [ ] Driver endpoints (trips, start/complete, passenger attendance) with idempotency and tests
 - [ ] Employee endpoints (my trips, attendance, trip request, vehicle location, complaints) with tests
 - [ ] Push: `device_tokens`, Expo channel on `TripNotifier`
