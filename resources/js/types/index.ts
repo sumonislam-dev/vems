@@ -1,5 +1,5 @@
 // Re-export all domain types for backward compatibility
-export type { Auth, AvailableZone, BreadcrumbItem, NavGroup, NavItem, SharedData } from './app';
+export type { Auth, AvailableZone, BreadcrumbItem, ImportReport, ImportReportRow, NavGroup, NavItem, SharedData } from './app';
 export type {
     ActionButton,
     ColumnFilter,

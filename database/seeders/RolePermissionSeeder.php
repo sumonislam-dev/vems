@@ -65,6 +65,8 @@ class RolePermissionSeeder extends Seeder
                 'reject-trips',
                 'check-in-trips',
                 'check-out-trips',
+                // Bulk trip requests from an Excel file (Trips > Import Trips)
+                'import-trips',
             ],
 
             'Passenger Attendance' => [
@@ -211,7 +213,7 @@ class RolePermissionSeeder extends Seeder
             // deleting records
             'transport-manager' => [
                 'view-trips', 'create-trips', 'edit-trips', 'approve-trips', 'reject-trips',
-                'check-in-trips', 'check-out-trips',
+                'check-in-trips', 'check-out-trips', 'import-trips',
                 'capture-passenger-attendance', 'correct-passenger-attendance',
                 'view-vehicles', 'create-vehicles', 'edit-vehicles', 'assign-vehicles', 'export-vehicles',
                 'view-vehicle-tracking',
