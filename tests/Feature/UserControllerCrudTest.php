@@ -3,6 +3,7 @@
 use App\Models\Trip;
 use App\Models\TripRecurringGroup;
 use App\Models\User;
+use App\Models\Zone;
 use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -101,6 +102,33 @@ it('shows a single user to someone with view-users permission', function () {
         ->component('users/show')
         ->where('user.id', $target->id)
     );
+});
+
+it('shows every zone of a user with several zones on the index and show pages', function () {
+    seedUserCrudPermissions();
+    $actor = makeUserCrudActor(['view-users']);
+    $target = makeUserCrudTarget();
+    Permission::firstOrCreate(['name' => 'view-all-zones', 'guard_name' => 'web']);
+    $dhaka = Zone::create(['name' => 'Dhaka', 'code' => 'DHK', 'is_active' => true]);
+    $ctg = Zone::create(['name' => 'Chattogram', 'code' => 'CTG', 'is_active' => true]);
+    Zone::applyAccess($target, 'specific', [$dhaka->id, $ctg->id]);
+
+    $zoneNames = fn ($zones) => collect($zones)->pluck('name')->sort()->values()->all() === ['Chattogram', 'Dhaka'];
+
+    // Filtering by the secondary zone still finds them
+    $this->actingAs($actor)->get('/users?'.http_build_query(['filters' => ['zone_id' => [$ctg->id]]]))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('users.data', fn ($users) => collect($users)->pluck('id')->contains($target->id))
+            ->where('users.data', fn ($users) => $zoneNames(collect($users)->firstWhere('id', $target->id)['access_zones']))
+        );
+
+    $this->actingAs($actor)->get("/users/{$target->id}")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('user.access_zones', $zoneNames)
+            ->where('hasAllZoneAccess', false)
+        );
 });
 
 // --- store --------------------------------------------------------------

@@ -57,6 +57,9 @@ export interface User {
     created_at: string;
     updated_at: string;
     department?: Department;
+    zone_id?: number | null;
+    zone?: { id: number; name: string } | null;
+    access_zones?: Array<{ id: number; name: string }>;
     roles?: Role[];
     permissions?: Permission[];
     [key: string]: unknown;

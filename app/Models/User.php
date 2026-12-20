@@ -226,6 +226,18 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
+     * Users in any of these zones: as their primary zone_id or one of their
+     * access zones (so a user given several zones matches each of them).
+     */
+    public function scopeInZones($query, array $zoneIds)
+    {
+        return $query->where(function ($q) use ($zoneIds) {
+            $q->whereIn('users.zone_id', $zoneIds)
+                ->orWhereHas('accessZones', fn ($z) => $z->whereIn('zones.id', $zoneIds));
+        });
+    }
+
+    /**
      * Departments this user is the head of (departments.head_id)
      */
     public function headedDepartments(): HasMany
