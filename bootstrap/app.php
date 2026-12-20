@@ -1,5 +1,6 @@
 <?php
 
+use App\Exceptions\AttendanceActionException;
 use App\Exceptions\TripActionException;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\HandleAppearance;
@@ -43,10 +44,10 @@ return Application::configure(basePath: dirname(__DIR__))
             fn (Request $request) => $request->is('api/v1/*') || $request->expectsJson()
         );
 
-        // A trip action the rules refuse ("Trip cannot be started in current
-        // status.", ...). Web controllers catch it themselves and flash the
+        // A trip or attendance action the rules refuse ("Trip cannot be started
+        // in current status.", ...). Web controllers catch it themselves and flash the
         // message; in the API it becomes a 422 with that message.
-        $exceptions->render(function (TripActionException $e, Request $request) {
+        $exceptions->render(function (TripActionException|AttendanceActionException $e, Request $request) {
             if ($request->is('api/v1/*')) {
                 return response()->json(['message' => $e->getMessage()], 422);
             }

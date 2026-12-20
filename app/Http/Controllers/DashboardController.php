@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Enums\TripStatus;
-use App\Models\AttendanceRecord;
 use App\Models\Factory;
 use App\Models\Stop;
 use App\Models\Trip;
@@ -14,7 +13,7 @@ use App\Models\VehicleDriverAssignment;
 use App\Models\VehicleRoute;
 use App\Models\Vendor;
 use App\Models\Zone;
-use App\Services\TodayTripRows;
+use App\Services\AttendanceService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -140,27 +139,12 @@ class DashboardController extends Controller
     }
 
     /**
-     * §11.1: the single always-visible attendance widget's data — today's
-     * status plus, when one applies, the trip pickup/drop-off context shown
-     * inline. Read-only: no fan-out write happens here, only on the actual
-     * Check In/Check Out button press (AttendanceController).
+     * §11.1: the single always-visible attendance widget's data (see
+     * AttendanceService::todayStatus()). Read-only.
      */
     protected function buildAttendanceStatus(User $user): array
     {
-        $record = AttendanceRecord::where('user_id', $user->id)
-            ->whereDate('work_date', today()->toDateString())
-            ->first();
-
-        return [
-            'attendance_mode' => $user->attendanceMode(),
-            'status' => $record?->status ?? 'not_checked_in',
-            'check_in_at' => $record?->check_in_at?->toIso8601String(),
-            'check_out_at' => $record?->check_out_at?->toIso8601String(),
-            'break_minutes' => $record?->break_minutes ?? 0,
-            'net_minutes' => $record?->net_minutes,
-            'overtime_minutes' => $record?->overtime_minutes ?? 0,
-            'trips' => TodayTripRows::for($user),
-        ];
+        return app(AttendanceService::class)->todayStatus($user);
     }
 
     /**

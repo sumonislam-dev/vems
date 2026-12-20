@@ -1,15 +1,18 @@
 <?php
 
+use App\Exceptions\AttendanceActionException;
 use App\Models\AttendanceRecord;
 use App\Models\Factory;
 use App\Models\Trip;
 use App\Models\TripPassenger;
 use App\Models\User;
 use App\Models\Vehicle;
+use App\Services\AttendanceService;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 beforeEach(function () {
     // Attendance events carry real GPS coordinates in these tests; stub
@@ -350,4 +353,78 @@ it('refuses a break start without location', function () {
         ->assertSessionHasErrors(['latitude', 'longitude']);
 
     expect(AttendanceRecord::where('user_id', $user->id)->whereDate('work_date', today())->value('status'))->toBe('checked_in');
+});
+
+it('the attendance service starts and ends a break on the open day', function () {
+    $user = makeAttendanceUser('svc-break');
+    openAttendanceDayFromTrip($user);
+    $service = app(AttendanceService::class);
+
+    $start = $service->startBreak($user, ['latitude' => 23.8103, 'longitude' => 90.4125]);
+    expect($start->event_type)->toBe('break_start')
+        ->and($service->todaysRecord($user)->status)->toBe('on_break');
+
+    $end = $service->endBreak($user, ['latitude' => 23.8103, 'longitude' => 90.4125]);
+    expect($end->event_type)->toBe('break_end')
+        ->and($service->todaysRecord($user)->status)->toBe('checked_in');
+});
+
+it('the attendance service refuses a break or check-out before the day opens', function () {
+    $user = makeAttendanceUser('svc-closed');
+    $service = app(AttendanceService::class);
+    $gps = ['latitude' => 23.8103, 'longitude' => 90.4125];
+
+    expect(fn () => $service->startBreak($user, $gps))->toThrow(AttendanceActionException::class, 'You must be checked in before starting a break.');
+    expect(fn () => $service->endBreak($user, $gps))->toThrow(AttendanceActionException::class, 'You must be checked in before ending a break.');
+    expect(fn () => $service->checkOut($user, $gps))->toThrow(AttendanceActionException::class, 'You must be checked in before checking out.');
+});
+
+it('the attendance service check-out closes the day and leaves running trips', function () {
+    $user = makeAttendanceUser('svc-out');
+    $trip = makeInProgressTrip('svc-out');
+    $row = TripPassenger::create(['trip_id' => $trip->id, 'user_id' => $user->id, 'status' => 'boarded']);
+    openAttendanceDayFromTrip($user);
+
+    $event = app(AttendanceService::class)->checkOut($user, ['latitude' => 23.8103, 'longitude' => 90.4125], ['ip_address' => '10.0.0.5']);
+
+    expect($event->event_type)->toBe('check_out')
+        ->and($event->ip_address)->toBe('10.0.0.5')
+        ->and($event->related_trip_passenger_event_id)->not->toBeNull()
+        ->and($row->fresh()->status)->toBe('completed')
+        ->and(AttendanceRecord::where('user_id', $user->id)->value('status'))->toBe('checked_out');
+});
+
+it('the attendance service returns the original check-out when the idempotency key is repeated', function () {
+    $user = makeAttendanceUser('svc-retry');
+    openAttendanceDayFromTrip($user);
+    $service = app(AttendanceService::class);
+    $input = ['latitude' => 23.8103, 'longitude' => 90.4125, 'idempotency_key' => 'day-out-retry'];
+
+    $first = $service->checkOut($user, $input);
+    $again = $service->checkOut($user, $input);
+
+    expect($again->id)->toBe($first->id)
+        ->and(AttendanceRecord::where('user_id', $user->id)->first()->events()->where('event_type', 'check_out')->count())->toBe(1);
+});
+
+it('the attendance service refuses a user without capture-own-attendance', function () {
+    seedAttendanceOwnPermission();
+    $user = User::factory()->create(['user_type' => 'employee']);
+
+    expect(fn () => app(AttendanceService::class)->startBreak($user, ['latitude' => 23.8103, 'longitude' => 90.4125]))
+        ->toThrow(HttpException::class);
+});
+
+it('the attendance service reports today\'s status with the trip rows', function () {
+    $user = makeAttendanceUser('svc-status');
+    $service = app(AttendanceService::class);
+
+    expect($service->todayStatus($user))->toMatchArray(['status' => 'not_checked_in', 'trips' => []]);
+
+    openAttendanceDayFromTrip($user);
+    $status = $service->todayStatus($user);
+
+    expect($status['status'])->toBe('checked_in')
+        ->and($status['check_in_at'])->not->toBeNull()
+        ->and($status['trips'])->toHaveCount(1);
 });
