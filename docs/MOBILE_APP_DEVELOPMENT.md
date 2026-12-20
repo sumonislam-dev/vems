@@ -1,6 +1,6 @@
 # VEMS Mobile App: Development Guide
 
-Status: **API in progress.** Sanctum login, logout and me (§6.1–6.3), the driver trip endpoints (list, detail, start, complete, passenger check-in/out/no-show, vehicle position), the employee attendance endpoints (today, breaks, day check-out, history) trip requests (form options, passenger search, request) complaints (options, file, list, detail), device registration with push notifications, and the notifications inbox are built. No mobile app code yet (2026-12-20).
+Status: **API built.** Sanctum login, logout and me (§6.1–6.3), the driver trip endpoints (list, detail, start, complete, passenger check-in/out/no-show, vehicle position), the employee attendance endpoints (today, breaks, day check-out, history), trip requests (form options, passenger search, request), complaints (options, file, list, detail), device registration with push notifications, the notifications inbox, and approvals for department heads and transport managers are built. No mobile app code yet (2026-12-20).
 
 This guide explains **how to build** the app: tools, setup, folder layout, and the order of work. **What** the app does (scope, endpoints, business rules, open questions) is in [MOBILE_APP_PLAN.md](MOBILE_APP_PLAN.md). Read the plan first. If the two documents disagree, fix the plan, because it is the source of truth for scope.
 
@@ -269,7 +269,7 @@ Build in this order. Each step should work end to end against the real API befor
 9. **Both:** complaints (file, list, detail).
 10. **Both:** notifications list, then push notifications.
 
-Approvals for department heads (plan §4.3) can come after this list.
+Approvals for department heads (plan §4.3) can come after this list: `GET /approvals`, then approve/reject on the trip detail (`actions.can_approve`, `actions.can_reject`).
 
 ### 7.5 Offline retry queue
 
@@ -325,6 +325,7 @@ Native changes (new native packages, permissions, app icon) need a new store bui
 - [x] Trip request endpoints (options, passenger search, request) with tests
 - [x] Complaint endpoints (options, file, list, detail) with tests
 - [x] Push: `device_tokens`, Expo channel on the notifications, inbox endpoints
+- [x] Approval endpoints (pending list, approve, reject) with tests
 - [ ] Expo app: login, permission-based tabs, all screens in §7.4
 - [ ] Retry queue tested in airplane mode
 - [ ] Preview APK tested by pilot drivers

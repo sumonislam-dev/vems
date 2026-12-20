@@ -32,7 +32,7 @@ class TripDetailResource extends TripResource
     }
 
     /**
-     * @return array{can_start: bool, can_complete: bool, can_record_passengers: bool, my_passenger_id: ?int, can_check_in_self: bool}
+     * @return array{can_approve: bool, can_reject: bool, can_start: bool, can_complete: bool, can_record_passengers: bool, my_passenger_id: ?int, can_check_in_self: bool}
      */
     private function actionsFor(User $user): array
     {
@@ -44,7 +44,11 @@ class TripDetailResource extends TripResource
             ? $this->passengers->firstWhere('user_id', $user->id)
             : null;
 
+        $pending = $this->status === TripStatus::Pending->value;
+
         return [
+            'can_approve' => $pending && $user->canApproveTrip($this->resource),
+            'can_reject' => $pending && $user->canRejectTrip($this->resource),
             'can_start' => $this->canTransitionTo(TripStatus::InProgress)
                 && $this->vehicle_id !== null
                 && $states->mayStartOrComplete($this->resource, $user),

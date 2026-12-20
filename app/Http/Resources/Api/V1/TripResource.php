@@ -46,6 +46,9 @@ class TripResource extends JsonResource
             'route' => $this->whenLoaded('vehicleRoute', fn () => $this->vehicleRoute
                 ? ['id' => $this->vehicleRoute->id, 'name' => $this->vehicleRoute->name]
                 : null),
+            'requester' => $this->whenLoaded('requester', fn () => $this->requester
+                ? ['id' => $this->requester->id, 'name' => $this->requester->name]
+                : null),
             'department' => $this->whenLoaded('department', fn () => $this->department
                 ? ['id' => $this->department->id, 'name' => $this->department->name]
                 : null),

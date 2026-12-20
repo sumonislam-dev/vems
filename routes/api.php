@@ -55,6 +55,18 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('trips', [TripController::class, 'store'])->name('trips.store');
         });
 
+        // Approvals: approve-trips for every trip, a department head for their
+        // own departments' trips (checked per trip in TripStateService)
+        Route::get('approvals', [TripController::class, 'approvals'])
+            ->middleware('permission:approve-trips|reject-trips|approve-department-trips')
+            ->name('approvals.index');
+        Route::post('trips/{trip}/approve', [TripController::class, 'approve'])
+            ->middleware('permission:approve-trips|approve-department-trips')
+            ->name('trips.approve');
+        Route::post('trips/{trip}/reject', [TripController::class, 'reject'])
+            ->middleware('permission:reject-trips|approve-department-trips')
+            ->name('trips.reject');
+
         Route::post('trips/{trip}/start', [TripController::class, 'start'])->name('trips.start');
         Route::post('trips/{trip}/complete', [TripController::class, 'complete'])->name('trips.complete');
         Route::get('trips/{trip}/vehicle-location', [TripController::class, 'vehicleLocation'])

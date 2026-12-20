@@ -20,8 +20,8 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Validation\Rule;
 
 /**
- * Trips for the mobile app: list, detail, request, start, complete, vehicle
- * position.
+ * Trips for the mobile app: list, detail, request, approvals (approve,
+ * reject), start, complete, vehicle position.
  * Who sees which trip is Trip::scopeVisibleTo(), the same rule as the web;
  * the rules for changing a trip are in TripStateService.
  */
@@ -95,6 +95,43 @@ class TripController extends Controller
         return $this->detail($trip, $request->user());
     }
 
+    /**
+     * Pending trips the user may approve or reject (Trip::awaitingDecisionBy()):
+     * all of them for approve-trips, a department head's own departments'
+     * otherwise. Soonest first; ?per_page= (max 50).
+     */
+    public function approvals(Request $request): AnonymousResourceCollection
+    {
+        $validated = $request->validate(['per_page' => 'nullable|integer|min:1|max:50']);
+
+        $trips = Trip::query()
+            ->awaitingDecisionBy($request->user())
+            ->with($this->cardRelations())
+            ->withCount('passengers')
+            ->orderBy('scheduled_date')
+            ->orderBy('scheduled_start_time')
+            ->orderBy('id')
+            ->paginate($validated['per_page'] ?? 20)
+            ->withQueryString();
+
+        return TripResource::collection($trips);
+    }
+
+    public function approve(Request $request, Trip $trip): TripDetailResource
+    {
+        $this->states->approve($trip, $request->user());
+
+        return $this->detail($trip->id, $request->user());
+    }
+
+    /** Needs rejection_reason; the requester sees it */
+    public function reject(Request $request, Trip $trip): TripDetailResource
+    {
+        $this->states->reject($trip, $request->user(), $request->all());
+
+        return $this->detail($trip->id, $request->user());
+    }
+
     public function start(Request $request, Trip $trip): TripDetailResource
     {
         $this->states->start($trip, $request->user(), $request->all());
@@ -163,6 +200,7 @@ class TripController extends Controller
             'vehicle' => fn ($q) => $q->withoutGlobalScopes(),
             'vehicle.driver' => fn ($q) => $q->withoutGlobalScopes(),
             'vehicleRoute' => fn ($q) => $q->withoutGlobalScopes(),
+            'requester' => fn ($q) => $q->withoutGlobalScopes()->select('id', 'name'),
             'department',
         ];
     }

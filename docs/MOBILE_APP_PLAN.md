@@ -1,6 +1,6 @@
 # VEMS Mobile App: Plan (MVP)
 
-Status: **Draft. Mobile API in progress (login, the driver trip flow, employee attendance, trip requests, complaints and push notifications built, 2026-12-20); mobile app not started.** The vehicle GPS tracking backend and web map from §4A are built (November 2026). Last checked against the code: 2026-12-20.
+Status: **Draft. Mobile API built (login, the driver trip flow, employee attendance, trip requests, complaints, approvals and push notifications, 2026-12-20); mobile app not started.** The vehicle GPS tracking backend and web map from §4A are built (November 2026). Last checked against the code: 2026-12-20.
 
 This document describes **what** the app does: scope, API, business rules and open questions. **How** to build it (tools, setup, folder layout, order of work) is in [MOBILE_APP_DEVELOPMENT.md](MOBILE_APP_DEVELOPMENT.md).
 
@@ -402,8 +402,8 @@ Types should mirror the API Resources, the same way `resources/js/types/` mirror
 | POST | `/trips/{trip}/passengers/{tp}/check-out` | Check out | same as check-in | `PassengerAttendanceService::checkOut()` |
 | POST | `/trips/{trip}/passengers/{tp}/no-show` | Mark no-show | `capture-passenger-attendance` + driver/`edit-trips` | `PassengerAttendanceService::markNoShow()` |
 | GET | `/trips/{trip}/passenger-events` | Event history for one trip | `view-trips` or driver of the trip | `TripController@passengerEvents` (filtered) |
-| GET | `/approvals` | Pending trips for the user | `approve-trips` or `approve-department-trips` | `TripController@index` with `status=pending` |
-| POST | `/trips/{trip}/approve` | Approve | `approve-trips` or department head | `TripStateService::approve()` |
+| GET | `/approvals` | Pending trips the user may decide on (all with `approve-trips`, a head's own departments otherwise), soonest first, with `requester` | `approve-trips`, `reject-trips` or `approve-department-trips` | `Trip::scopeAwaitingDecisionBy()` |
+| POST | `/trips/{trip}/approve` | Approve; returns the trip detail. `actions.can_approve` / `can_reject` on the detail say whether to show the buttons | `approve-trips` or department head | `TripStateService::approve()` |
 | POST | `/trips/{trip}/reject` | Reject with reason | `reject-trips` or department head | `TripStateService::reject()` |
 | GET | `/attendance/today` | Today's day (null before it opens) with events and the trip that opened it, `status`, `attendance_mode`, `actions` (`can_start_break`, `can_end_break`, `can_check_out`), and today's trip rows with `counts_attendance` | `capture-own-attendance` | `AttendanceService` (`todaysRecord`, `allowedActions`) + `TodayTripRows` |
 | POST | `/attendance/break-start` | Start break (GPS required) | `capture-own-attendance` | `AttendanceService::startBreak()` |
@@ -591,7 +591,7 @@ Implementation (built 2026-12-20):
 | 3. Mobile skeleton | Expo project, login, secure storage, API client, role-based tabs | Installable dev build |
 | 4. Driver screens | Today's trips, trip detail, check-in/out queue, start/complete, history | Driver flow works end-to-end |
 | 5. Employee screens | My trips, detail, history, own check-in/out, attendance card, trip request | Employee flow |
-| 6. Approvals | Pending list, approve/reject | Approver flow |
+| 6. Approvals | **Backend done (2026-12-20):** pending list, approve/reject, `can_approve` / `can_reject` flags. Still to do: the app screens | Approver flow |
 | 7. Push | **Backend done (2026-12-20):** token registration, Expo channel on every notification, inbox endpoints. Still to do: the app side (`expo-notifications`) | Push working on test devices |
 | T0. Vendor integration (NITS) | **Done.** Client, per-zone accounts, `tracker_device_number`, poll every minute, mapping into `vehicle_locations`, masked logging. Rate limits still to confirm (§4A.13) | Live positions for vehicles with a tracker |
 | T1. Tracking backend | **Done for vendor points.** `vehicle_locations`, `vehicles.last_*`, ingest rules, permissions in seeder. The phone ingest endpoint belongs to T3 | Points stored and deduplicated |
