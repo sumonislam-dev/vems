@@ -1,6 +1,6 @@
 # VEMS Mobile App: Plan (MVP)
 
-Status: **Draft. Mobile API in progress (login, the driver trip flow, employee attendance and trip requests built, 2026-12-20); mobile app not started.** The vehicle GPS tracking backend and web map from §4A are built (November 2026). Last checked against the code: 2026-12-20.
+Status: **Draft. Mobile API in progress (login, the driver trip flow, employee attendance, trip requests and complaints built, 2026-12-20); mobile app not started.** The vehicle GPS tracking backend and web map from §4A are built (November 2026). Last checked against the code: 2026-12-20.
 
 This document describes **what** the app does: scope, API, business rules and open questions. **How** to build it (tools, setup, folder layout, order of work) is in [MOBILE_APP_DEVELOPMENT.md](MOBILE_APP_DEVELOPMENT.md).
 
@@ -410,10 +410,10 @@ Types should mirror the API Resources, the same way `resources/js/types/` mirror
 | GET | `/trips/{trip}/vehicle-location` | Vehicle's last position, `is_stale`, route stops; only inside the window in §4A.7 | `track-trip-vehicle` + trip visible to user (`Trip::scopeVisibleTo()`) | `TripVehicleLocationService::forUser()` (the web route returns the same JSON) |
 | GET | `/vehicles/live` | Vehicles with last position, for a manager map (only if managers get the map in the app) | `view-vehicle-tracking` | `VehicleLocationController@index` |
 | GET | `/vehicles/{vehicle}/trail?minutes=` | Points for the last N minutes (max 60) | `view-vehicle-tracking` | `VehicleLocationController@trail` |
-| GET | `/complaints/options` | Categories, and the user's trips eligible for a complaint | `create-complaints` | new (wraps `TripFeedbackController::create`) |
-| GET | `/complaints` | Own complaints (or all, with `view-complaints`), paginated | `view-own-complaints` / `view-complaints` | `TripFeedbackController@index` |
-| POST | `/complaints` | File complaint or feedback (§4.3A) | `create-complaints`, trip in user's scope | `TripFeedbackController@store` |
-| GET | `/complaints/{complaint}` | One complaint with status and resolution notes | owner or `view-complaints` | `TripFeedbackController@show` |
+| GET | `/complaints/options` | Types, categories, and the user's trips from the last 60 days up to today that they may file about (max 100) | `create-complaints` | `ComplaintService::tripsFor()` |
+| GET | `/complaints` | Own complaints (or all, with `view-complaints`; `?mine=1` for own only), newest first, `status[]`, `type`, `per_page` ≤ 50 | `view-own-complaints` / `view-complaints` | `TripFeedback::visibleTo()` |
+| POST | `/complaints` | File complaint or feedback (§4.3A). `priority` is ignored (starts `low`). Returns 201 | `create-complaints`, trip in user's scope | `ComplaintService::submit()` |
+| GET | `/complaints/{complaint}` | One complaint with status and resolution notes; `submitter` is null on an anonymous entry for anyone but the submitter | owner or `view-complaints` | `ComplaintService::mayView()` |
 
 There is no `/attendance/check-in` endpoint: the day opens from a trip check-in (§2, §6.4).
 
@@ -459,7 +459,7 @@ Taken from the code (`App\Services\TripDayAttendance`, `AttendanceController`, `
 
 ## 7. Data shapes (draft)
 
-**Built shapes (2026-12-20):** the real responses are defined by `app/Http/Resources/Api/V1/` (`TripResource`, `TripDetailResource` with `passengers` and `actions`, `TripPassengerResource`, `AttendanceDayResource`, `UserResource`) and shown in `tests/Feature/Api/V1/`. Lists and single trips are wrapped in `data` (lists add `links` and `meta`). Use those over the drafts below.
+**Built shapes (2026-12-20):** the real responses are defined by `app/Http/Resources/Api/V1/` (`TripResource`, `TripDetailResource` with `passengers` and `actions`, `TripPassengerResource`, `AttendanceDayResource`, `ComplaintResource`, `UserResource`) and shown in `tests/Feature/Api/V1/`. Lists and single trips are wrapped in `data` (lists add `links` and `meta`). Use those over the drafts below.
 
 ### Login response
 

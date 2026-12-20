@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\AttendanceController;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\ComplaintController;
 use App\Http\Controllers\Api\V1\TripController;
 use App\Http\Controllers\Api\V1\TripOptionsController;
 use App\Http\Controllers\Api\V1\TripPassengerController;
@@ -69,6 +70,18 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('break-start', [AttendanceController::class, 'breakStart'])->name('break-start');
             Route::post('break-end', [AttendanceController::class, 'breakEnd'])->name('break-end');
             Route::post('check-out', [AttendanceController::class, 'checkOut'])->name('check-out');
+        });
+
+        // Complaints and feedback about a trip. Handling them stays on the web.
+        Route::prefix('complaints')->name('complaints.')->group(function () {
+            Route::middleware('permission:create-complaints')->group(function () {
+                Route::get('options', [ComplaintController::class, 'options'])->name('options');
+                Route::post('/', [ComplaintController::class, 'store'])->name('store');
+            });
+            Route::middleware('permission:view-complaints|view-own-complaints')->group(function () {
+                Route::get('/', [ComplaintController::class, 'index'])->name('index');
+                Route::get('{complaint}', [ComplaintController::class, 'show'])->whereNumber('complaint')->name('show');
+            });
         });
     });
 });

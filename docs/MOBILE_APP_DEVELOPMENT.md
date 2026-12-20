@@ -1,6 +1,6 @@
 # VEMS Mobile App: Development Guide
 
-Status: **API in progress.** Sanctum login, logout and me (§6.1–6.3), the driver trip endpoints (list, detail, start, complete, passenger check-in/out/no-show, vehicle position), the employee attendance endpoints (today, breaks, day check-out, history) and trip requests (form options, passenger search, request) are built. No mobile app code yet (2026-12-20).
+Status: **API in progress.** Sanctum login, logout and me (§6.1–6.3), the driver trip endpoints (list, detail, start, complete, passenger check-in/out/no-show, vehicle position), the employee attendance endpoints (today, breaks, day check-out, history) trip requests (form options, passenger search, request) and complaints (options, file, list, detail) are built. No mobile app code yet (2026-12-20).
 
 This guide explains **how to build** the app: tools, setup, folder layout, and the order of work. **What** the app does (scope, endpoints, business rules, open questions) is in [MOBILE_APP_PLAN.md](MOBILE_APP_PLAN.md). Read the plan first. If the two documents disagree, fix the plan, because it is the source of truth for scope.
 
@@ -25,7 +25,7 @@ This guide explains **how to build** the app: tools, setup, folder layout, and t
 | Trip state changes | Ready, shared | `TripStateService` (`approve`, `bulkApprove`, `reject`, `start`, `complete`, `cancel`, `cancelSeries`), called by `TripStateController`. Ready for the API. |
 | Passenger check-in/out/no-show | Ready, shared | `PassengerAttendanceService` (`checkIn`, `checkOut`, `markNoShow`, `correctEvent`), called by `TripPassengerController`. Ready for the API. |
 | Employee attendance | Ready, shared | Follows trips (`TripDayAttendance`): checking in on a counted trip opens the day. Today, breaks, day check-out and history in `AttendanceService`, called by the web `AttendanceController` and the API. |
-| Complaints | Ready (web) | `TripFeedbackController`, `TripFeedbackStateController`. |
+| Complaints | Ready, shared | Filing and visibility in `ComplaintService`, called by `TripFeedbackController` and the API. Handling (`TripFeedbackStateController`) stays on the web. |
 | Vehicle GPS | Ready (web) | NITS vendor API (`app/Services/VehicleTracking/`), `vehicle_locations` table, fleet map, `GET /trips/{trip}/vehicle-location`. The phone does **not** need to send GPS for vehicles with a tracker. |
 | Notifications | Ready (in-app only) | `TripNotifier` writes database notifications. No push yet. |
 
@@ -172,7 +172,7 @@ Today some rules live inside web controllers as `protected` methods. The API mus
 | Passenger check-in/out/no-show and their checks (`authorizeAttendanceAction`, `ensureTripAcceptsAttendance`, ...) | `TripPassengerController` | **Done:** `App\Services\PassengerAttendanceService` |
 | Employee attendance | `AttendanceController` + `TripDayAttendance` | **Done:** `App\Services\AttendanceService` (`TripDayAttendance` kept) |
 | Trip request | `TripCreator` | Already shared, use it as it is |
-| Complaints | `TripFeedbackController` | `App\Services\ComplaintService` |
+| Complaints | `TripFeedbackController` | **Done:** `App\Services\ComplaintService` |
 | Vehicle position for a trip | `TripVehicleLocationController` | **Done:** `App\Services\VehicleTracking\TripVehicleLocationService` (returns the JSON array as is) |
 
 This is the step most likely to be skipped, and skipping it is the most likely way to cause bugs later.
@@ -320,7 +320,7 @@ Native changes (new native packages, permissions, app icon) need a new store bui
 - [x] Attendance rules moved out of `AttendanceController` (`AttendanceService`)
 - [x] Employee attendance endpoints (today, breaks, day check-out, history) with idempotency and tests
 - [x] Trip request endpoints (options, passenger search, request) with tests
-- [ ] Complaint endpoints with tests
+- [x] Complaint endpoints (options, file, list, detail) with tests
 - [ ] Push: `device_tokens`, Expo channel on `TripNotifier`
 - [ ] Expo app: login, permission-based tabs, all screens in §7.4
 - [ ] Retry queue tested in airplane mode
