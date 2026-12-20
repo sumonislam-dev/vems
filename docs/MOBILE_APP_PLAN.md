@@ -1,6 +1,6 @@
 # VEMS Mobile App: Plan (MVP)
 
-Status: **Draft. Mobile API in progress (login, the driver trip flow and employee attendance built, 2026-12-20); mobile app not started.** The vehicle GPS tracking backend and web map from §4A are built (November 2026). Last checked against the code: 2026-12-20.
+Status: **Draft. Mobile API in progress (login, the driver trip flow, employee attendance and trip requests built, 2026-12-20); mobile app not started.** The vehicle GPS tracking backend and web map from §4A are built (November 2026). Last checked against the code: 2026-12-20.
 
 This document describes **what** the app does: scope, API, business rules and open questions. **How** to build it (tools, setup, folder layout, order of work) is in [MOBILE_APP_DEVELOPMENT.md](MOBILE_APP_DEVELOPMENT.md).
 
@@ -390,8 +390,9 @@ Types should mirror the API Resources, the same way `resources/js/types/` mirror
 | POST | `/devices` | Register push token | auth | new |
 | GET | `/trips` | Trip list, filters: `date`, `status`, `scope=today\|upcoming\|history` | `view-trips` or `view-own-trips` | `TripController@index`, `Trip::scopeVisibleTo()` |
 | GET | `/trips/{trip}` | Trip detail with passengers and their status | same as above, plus `Trip::scopeVisibleTo()` | `TripController@show` |
-| GET | `/trips/options` | Choices for the request form: trip types, departments, routes, stops, factories | `create-trips` | `TripController@create` (props as JSON) |
-| POST | `/trips` | Request a trip (no vehicle) | `create-trips` | `TripController@store`: `StoreTripRequest` + `TripCreator::create()` + `TripNotifier::requested()` |
+| GET | `/trips/options` | Choices for the request form: trip types (with `counts_attendance`), priorities, departments, `default_department_id`, routes with stops, factories, logistics, user groups with members; vehicles only with `assign-vehicles` (`can_assign_vehicle`) | `create-trips` | `Api\V1\TripOptionsController@index` (same lists as `TripController@create`) |
+| GET | `/trips/options/passengers?search=&limit=` | Active employees by name or employee ID, max 50 (no full staff list) | `create-trips` | `Api\V1\TripOptionsController@passengers` |
+| POST | `/trips` | Request one trip on one date (no vehicle unless the user assigns vehicles); `is_recurring` must be false or left out. Returns 201 with the trip detail | `create-trips` | `Api\V1\StoreTripRequest` (web rules minus recurring) + `TripCreator::create()` + `TripNotifier::requested()` |
 | POST | `/trips/{trip}/start` | Start trip | `edit-trips`, or driver of the vehicle with `check-in-trips` | `TripStateService::start()` |
 | POST | `/trips/{trip}/complete` | Complete trip | `edit-trips`, or driver of the vehicle with `check-out-trips` | `TripStateService::complete()` |
 | POST | `/trips/{trip}/passengers/{tp}/check-in` | Check in (GPS required, trip must be in progress) | `capture-passenger-attendance` + driver/`edit-trips`, or the passenger on their own row with `capture-own-trip-attendance` | `PassengerAttendanceService::checkIn()` |

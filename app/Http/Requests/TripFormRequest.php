@@ -13,6 +13,21 @@ abstract class TripFormRequest extends FormRequest
 {
     public const TRIP_TYPES = 'inspection,pick-up,drop-off,training,complaints,CVV,Incident Inspection,officials,Assigned';
 
+    /** Display names of TRIP_TYPES, as the web form shows them (trip-form-sections.tsx) */
+    public const TRIP_TYPE_LABELS = [
+        'inspection' => 'Inspection',
+        'pick-up' => 'Pick-up',
+        'drop-off' => 'Drop-off',
+        'training' => 'Training',
+        'complaints' => 'Complaints',
+        'CVV' => 'CVV',
+        'Incident Inspection' => 'Incident Inspection',
+        'officials' => 'Officials',
+        'Assigned' => 'Assigned',
+    ];
+
+    public const PRIORITIES = ['low', 'medium', 'high', 'urgent'];
+
     public function authorize(): bool
     {
         return true;
@@ -39,7 +54,7 @@ abstract class TripFormRequest extends FormRequest
             'team_number' => 'nullable|string|max:100',
             'description' => 'nullable|string',
             'remarks' => 'nullable|string',
-            'priority' => 'required|in:low,medium,high,urgent',
+            'priority' => 'required|in:'.implode(',', self::PRIORITIES),
             'scheduled_start_time' => 'required|date_format:H:i',
             'scheduled_end_time' => 'required|date_format:H:i|after:scheduled_start_time',
             'start_location' => 'nullable|string|max:255',

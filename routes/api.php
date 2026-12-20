@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\AttendanceController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\TripController;
+use App\Http\Controllers\Api\V1\TripOptionsController;
 use App\Http\Controllers\Api\V1\TripPassengerController;
 use App\Http\Middleware\EnsureApiUserIsActive;
 use Illuminate\Support\Facades\Route;
@@ -32,6 +33,14 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::get('trips', [TripController::class, 'index'])->name('trips.index');
             Route::get('trips/{trip}', [TripController::class, 'show'])->whereNumber('trip')->name('trips.show');
         });
+
+        // Trip requests: one trip on one date, saved as pending for approval
+        Route::middleware('permission:create-trips')->group(function () {
+            Route::get('trips/options', [TripOptionsController::class, 'index'])->name('trips.options');
+            Route::get('trips/options/passengers', [TripOptionsController::class, 'passengers'])->name('trips.options.passengers');
+            Route::post('trips', [TripController::class, 'store'])->name('trips.store');
+        });
+
         Route::post('trips/{trip}/start', [TripController::class, 'start'])->name('trips.start');
         Route::post('trips/{trip}/complete', [TripController::class, 'complete'])->name('trips.complete');
         Route::get('trips/{trip}/vehicle-location', [TripController::class, 'vehicleLocation'])

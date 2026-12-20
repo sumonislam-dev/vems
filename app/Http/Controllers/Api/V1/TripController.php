@@ -4,10 +4,13 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\TripStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\V1\StoreTripRequest;
 use App\Http\Resources\Api\V1\TripDetailResource;
 use App\Http\Resources\Api\V1\TripResource;
 use App\Models\Trip;
 use App\Models\User;
+use App\Services\TripCreator;
+use App\Services\TripNotifier;
 use App\Services\TripStateService;
 use App\Services\VehicleTracking\TripVehicleLocationService;
 use Illuminate\Database\Eloquent\Builder;
@@ -17,7 +20,8 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Validation\Rule;
 
 /**
- * Trips for the mobile app: list, detail, start, complete, vehicle position.
+ * Trips for the mobile app: list, detail, request, start, complete, vehicle
+ * position.
  * Who sees which trip is Trip::scopeVisibleTo(), the same rule as the web;
  * the rules for changing a trip are in TripStateService.
  */
@@ -117,6 +121,19 @@ class TripController extends Controller
     /**
      * The trip with passengers, for a user who can see it (404 otherwise).
      */
+    /**
+     * Request a trip: the same rules and save as the web form (TripCreator),
+     * and the approvers are notified. The trip starts as pending, without a
+     * vehicle unless the user assigns vehicles.
+     */
+    public function store(StoreTripRequest $request, TripCreator $creator, TripNotifier $notifier): JsonResponse
+    {
+        $trip = $creator->create($request->validated(), $request->user());
+        $notifier->requested($trip);
+
+        return $this->detail($trip->id, $request->user())->response()->setStatusCode(201);
+    }
+
     private function detail(int $tripId, User $user): TripDetailResource
     {
         $trip = Trip::query()

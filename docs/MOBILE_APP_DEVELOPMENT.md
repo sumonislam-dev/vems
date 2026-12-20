@@ -1,6 +1,6 @@
 # VEMS Mobile App: Development Guide
 
-Status: **API in progress.** Sanctum login, logout and me (§6.1–6.3), the driver trip endpoints (list, detail, start, complete, passenger check-in/out/no-show, vehicle position) and the employee attendance endpoints (today, breaks, day check-out, history) are built. No mobile app code yet (2026-12-20).
+Status: **API in progress.** Sanctum login, logout and me (§6.1–6.3), the driver trip endpoints (list, detail, start, complete, passenger check-in/out/no-show, vehicle position), the employee attendance endpoints (today, breaks, day check-out, history) and trip requests (form options, passenger search, request) are built. No mobile app code yet (2026-12-20).
 
 This guide explains **how to build** the app: tools, setup, folder layout, and the order of work. **What** the app does (scope, endpoints, business rules, open questions) is in [MOBILE_APP_PLAN.md](MOBILE_APP_PLAN.md). Read the plan first. If the two documents disagree, fix the plan, because it is the source of truth for scope.
 
@@ -319,7 +319,8 @@ Native changes (new native packages, permissions, app icon) need a new store bui
 - [x] Driver endpoints (trips, start/complete, passenger attendance) with idempotency and tests
 - [x] Attendance rules moved out of `AttendanceController` (`AttendanceService`)
 - [x] Employee attendance endpoints (today, breaks, day check-out, history) with idempotency and tests
-- [ ] Other employee endpoints (trip request, complaints) with tests
+- [x] Trip request endpoints (options, passenger search, request) with tests
+- [ ] Complaint endpoints with tests
 - [ ] Push: `device_tokens`, Expo channel on `TripNotifier`
 - [ ] Expo app: login, permission-based tabs, all screens in §7.4
 - [ ] Retry queue tested in airplane mode
