@@ -1,6 +1,6 @@
 # VEMS Mobile App: Plan (MVP)
 
-Status: **Draft. Mobile API in progress (login and the driver trip flow built, 2026-12-20); mobile app not started.** The vehicle GPS tracking backend and web map from §4A are built (November 2026). Last checked against the code: 2026-12-20.
+Status: **Draft. Mobile API in progress (login, the driver trip flow and employee attendance built, 2026-12-20); mobile app not started.** The vehicle GPS tracking backend and web map from §4A are built (November 2026). Last checked against the code: 2026-12-20.
 
 This document describes **what** the app does: scope, API, business rules and open questions. **How** to build it (tools, setup, folder layout, order of work) is in [MOBILE_APP_DEVELOPMENT.md](MOBILE_APP_DEVELOPMENT.md).
 
@@ -401,11 +401,11 @@ Types should mirror the API Resources, the same way `resources/js/types/` mirror
 | GET | `/approvals` | Pending trips for the user | `approve-trips` or `approve-department-trips` | `TripController@index` with `status=pending` |
 | POST | `/trips/{trip}/approve` | Approve | `approve-trips` or department head | `TripStateService::approve()` |
 | POST | `/trips/{trip}/reject` | Reject with reason | `reject-trips` or department head | `TripStateService::reject()` |
-| GET | `/attendance/today` | Today's record: status, check-in/out times, breaks, `attendance_mode`, the trip that opened the day | `capture-own-attendance` | `AttendanceController@index` (new JSON wrapper) |
-| POST | `/attendance/break-start` | Start break (GPS required) | `capture-own-attendance` | `AttendanceController@breakStart` |
-| POST | `/attendance/break-end` | End break (GPS required) | `capture-own-attendance` | `AttendanceController@breakEnd` |
-| POST | `/attendance/check-out` | Check out of the day (GPS required), optional `factory_id` / `location_name` | `capture-own-attendance` | `AttendanceController@checkOut` |
-| GET | `/attendance/history` | Own attendance records, paginated, filter by date range | `capture-own-attendance` | new (scoped to own user) |
+| GET | `/attendance/today` | Today's day (null before it opens) with events and the trip that opened it, `status`, `attendance_mode`, `actions` (`can_start_break`, `can_end_break`, `can_check_out`), and today's trip rows with `counts_attendance` | `capture-own-attendance` | `AttendanceService` (`todaysRecord`, `allowedActions`) + `TodayTripRows` |
+| POST | `/attendance/break-start` | Start break (GPS required) | `capture-own-attendance` | `AttendanceService::startBreak()` |
+| POST | `/attendance/break-end` | End break (GPS required) | `capture-own-attendance` | `AttendanceService::endBreak()` |
+| POST | `/attendance/check-out` | Check out of the day (GPS required), optional `factory_id` / `location_name` | `capture-own-attendance` | `AttendanceService::checkOut()` (also checks the user out of trips still running) |
+| GET | `/attendance/history` | Own attendance days, newest first, paginated (`per_page` ≤ 50), `from` / `to` dates | `capture-own-attendance` | `AttendanceService::historyQuery()` |
 | GET | `/trips/{trip}/vehicle-location` | Vehicle's last position, `is_stale`, route stops; only inside the window in §4A.7 | `track-trip-vehicle` + trip visible to user (`Trip::scopeVisibleTo()`) | `TripVehicleLocationService::forUser()` (the web route returns the same JSON) |
 | GET | `/vehicles/live` | Vehicles with last position, for a manager map (only if managers get the map in the app) | `view-vehicle-tracking` | `VehicleLocationController@index` |
 | GET | `/vehicles/{vehicle}/trail?minutes=` | Points for the last N minutes (max 60) | `view-vehicle-tracking` | `VehicleLocationController@trail` |
@@ -458,7 +458,7 @@ Taken from the code (`App\Services\TripDayAttendance`, `AttendanceController`, `
 
 ## 7. Data shapes (draft)
 
-**Built shapes (2026-12-20):** the real responses are defined by `app/Http/Resources/Api/V1/` (`TripResource`, `TripDetailResource` with `passengers` and `actions`, `TripPassengerResource`, `UserResource`) and shown in `tests/Feature/Api/V1/`. Lists and single trips are wrapped in `data` (lists add `links` and `meta`). Use those over the drafts below.
+**Built shapes (2026-12-20):** the real responses are defined by `app/Http/Resources/Api/V1/` (`TripResource`, `TripDetailResource` with `passengers` and `actions`, `TripPassengerResource`, `AttendanceDayResource`, `UserResource`) and shown in `tests/Feature/Api/V1/`. Lists and single trips are wrapped in `data` (lists add `links` and `meta`). Use those over the drafts below.
 
 ### Login response
 

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\AttendanceController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\TripController;
 use App\Http\Controllers\Api\V1\TripPassengerController;
@@ -49,6 +50,16 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('no-show', [TripPassengerController::class, 'noShow'])
                 ->middleware('permission:capture-passenger-attendance')
                 ->name('no-show');
+        });
+
+        // The user's own attendance day. It opens from a trip check-in above,
+        // so there is no attendance check-in.
+        Route::prefix('attendance')->name('attendance.')->middleware('permission:capture-own-attendance')->group(function () {
+            Route::get('today', [AttendanceController::class, 'today'])->name('today');
+            Route::get('history', [AttendanceController::class, 'history'])->name('history');
+            Route::post('break-start', [AttendanceController::class, 'breakStart'])->name('break-start');
+            Route::post('break-end', [AttendanceController::class, 'breakEnd'])->name('break-end');
+            Route::post('check-out', [AttendanceController::class, 'checkOut'])->name('check-out');
         });
     });
 });

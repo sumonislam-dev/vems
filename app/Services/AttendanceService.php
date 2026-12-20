@@ -10,6 +10,7 @@ use App\Models\AttendanceRecord;
 use App\Models\TripPassenger;
 use App\Models\TripPassengerEvent;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Validator;
@@ -100,14 +101,40 @@ class AttendanceService
      */
     public function history(User $user, int $days = self::HISTORY_DAYS): Collection
     {
+        return $this->historyQuery($user)->limit($days)->get();
+    }
+
+    /**
+     * The user's attendance days, newest first, with their events and the
+     * trip that opened each day. The caller limits or paginates it.
+     *
+     * @return Builder<AttendanceRecord>
+     */
+    public function historyQuery(User $user): Builder
+    {
         return AttendanceRecord::where('user_id', $user->id)
             ->with([
                 'events' => fn ($q) => $q->orderByDesc('event_time'),
                 'tripPassengerEvent.trip:id,trip_number',
             ])
-            ->orderByDesc('work_date')
-            ->limit($days)
-            ->get();
+            ->orderByDesc('work_date');
+    }
+
+    /**
+     * What the user may do with their day now, so the app shows the same
+     * buttons the server allows. The day itself is opened from a trip.
+     *
+     * @return array{can_start_break: bool, can_end_break: bool, can_check_out: bool}
+     */
+    public function allowedActions(?AttendanceRecord $record): array
+    {
+        $status = $record?->status;
+
+        return [
+            'can_start_break' => $status === 'checked_in',
+            'can_end_break' => $status === 'on_break',
+            'can_check_out' => in_array($status, ['checked_in', 'on_break'], true),
+        ];
     }
 
     /**
