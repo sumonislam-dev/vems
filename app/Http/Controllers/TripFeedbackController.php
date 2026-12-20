@@ -2,14 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Trip;
 use App\Models\TripFeedback;
-use App\Models\User;
-use App\Services\TripNotifier;
+use App\Services\ComplaintService;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
-use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class TripFeedbackController extends Controller implements HasMiddleware
@@ -23,14 +20,10 @@ class TripFeedbackController extends Controller implements HasMiddleware
         ];
     }
 
-    public const CATEGORIES = [
-        'driver_behavior' => 'Driver Behavior',
-        'vehicle_condition' => 'Vehicle Condition',
-        'punctuality' => 'Punctuality',
-        'safety' => 'Safety',
-        'route' => 'Route',
-        'other' => 'Other',
-    ];
+    /** Kept for the reports and dashboard that read it here; the list lives on TripFeedback */
+    public const CATEGORIES = TripFeedback::CATEGORIES;
+
+    public function __construct(private ComplaintService $complaints) {}
 
     /**
      * Display a listing of feedback/complaints, scoped to what the user is allowed to see.
@@ -108,13 +101,11 @@ class TripFeedbackController extends Controller implements HasMiddleware
     {
         $user = $request->user();
 
-        $tripsQuery = Trip::query()->select(['id', 'trip_number', 'scheduled_date', 'description']);
-
-        if (! $user->can('view-complaints')) {
-            $this->scopeTripsToUser($tripsQuery, $user);
-        }
-
-        $trips = $tripsQuery->orderByDesc('scheduled_date')->limit(100)->get();
+        $trips = $this->complaints->tripsFor($user)
+            ->select(['id', 'trip_number', 'scheduled_date', 'description'])
+            ->orderByDesc('scheduled_date')
+            ->limit(100)
+            ->get();
 
         return Inertia::render('complaints/create', [
             'trips' => $trips,
@@ -126,43 +117,12 @@ class TripFeedbackController extends Controller implements HasMiddleware
     /**
      * Store a newly submitted feedback/complaint.
      */
-    public function store(Request $request, TripNotifier $notifier)
+    public function store(Request $request)
     {
-        $validated = $request->validate([
-            'trip_id' => 'required|exists:trips,id',
-            'type' => 'required|in:feedback,complaint',
-            'category' => 'required|in:'.implode(',', array_keys(self::CATEGORIES)),
-            'subject' => 'required|string|max:255',
-            'description' => 'required|string',
-            'driver_rating' => 'nullable|integer|min:1|max:5',
-            'vehicle_rating' => 'nullable|integer|min:1|max:5',
-            'priority' => 'nullable|in:low,medium,high,critical',
-            'is_anonymous' => 'nullable|boolean',
-        ]);
-
-        $user = $request->user();
-
-        // `exists:trips,id` above only confirms the trip is real, not that
-        // this user has anything to do with it — without this, anyone with
-        // create-complaints could rate a driver/vehicle on a trip they never
-        // requested, rode, or drove (ratings here feed User::average_rating).
-        if (! $user->can('view-complaints')
-            && ! $this->scopeTripsToUser(Trip::where('id', $validated['trip_id']), $user)->exists()) {
-            throw ValidationException::withMessages([
-                'trip_id' => 'You can only submit feedback for a trip you requested, rode on, or drove.',
-            ]);
-        }
-
-        $feedback = TripFeedback::create([
-            ...$validated,
-            'submitted_by' => $user->id,
-            'priority' => $validated['priority'] ?? 'low',
-            'status' => 'open',
-        ]);
-        $notifier->complaintSubmitted($feedback);
+        $feedback = $this->complaints->submit($request->user(), $request->all());
 
         return redirect()->route('complaints.show', $feedback)
-            ->with('success', $validated['type'] === 'complaint' ? 'Complaint submitted successfully.' : 'Feedback submitted successfully.');
+            ->with('success', $feedback->type === 'complaint' ? 'Complaint submitted successfully.' : 'Feedback submitted successfully.');
     }
 
     /**
@@ -170,7 +130,7 @@ class TripFeedbackController extends Controller implements HasMiddleware
      */
     public function show(Request $request, TripFeedback $complaint)
     {
-        $this->authorizeView($request, $complaint);
+        abort_unless($this->complaints->mayView($request->user(), $complaint), 403);
 
         $complaint->load([
             'trip:id,trip_number,scheduled_date,description',
@@ -193,28 +153,5 @@ class TripFeedbackController extends Controller implements HasMiddleware
         $complaint->delete();
 
         return redirect()->route('complaints.index')->with('success', 'Entry deleted.');
-    }
-
-    private function authorizeView(Request $request, TripFeedback $complaint): void
-    {
-        $user = $request->user();
-
-        abort_unless($user->can('view-complaints') || $complaint->submitted_by === $user->id, 403);
-    }
-
-    /**
-     * Restrict a trips query to ones this user requested, rode as a
-     * passenger on, or drove (mirrors Trip::scopeVisibleTo()'s non-privileged
-     * branch — kept separate here since that scope is gated on view-trips,
-     * a different permission than the view-complaints gate used in this
-     * controller).
-     */
-    private function scopeTripsToUser($query, User $user)
-    {
-        return $query->where(function ($q) use ($user) {
-            $q->where('requested_by', $user->id)
-                ->orWhereHas('passengers', fn ($pq) => $pq->where('user_id', $user->id))
-                ->orWhereHas('vehicle', fn ($vq) => $vq->where('driver_id', $user->id));
-        });
     }
 }
