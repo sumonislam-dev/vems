@@ -1,6 +1,6 @@
 # VEMS Mobile App: Development Guide
 
-Status: **Not started.** No API or mobile code exists yet (checked 2026-12-20).
+Status: **API started.** Sanctum login, logout and me are built (§6.1–6.3). No mobile app code yet (2026-12-20).
 
 This guide explains **how to build** the app: tools, setup, folder layout, and the order of work. **What** the app does (scope, endpoints, business rules, open questions) is in [MOBILE_APP_PLAN.md](MOBILE_APP_PLAN.md). Read the plan first. If the two documents disagree, fix the plan, because it is the source of truth for scope.
 
@@ -20,7 +20,7 @@ This guide explains **how to build** the app: tools, setup, folder layout, and t
 
 | Area | State | Notes |
 |---|---|---|
-| JSON API for mobile | Missing | No `routes/api.php`, no Sanctum. The `/api/*` routes in `routes/web.php` are session-only helpers for the web pages. |
+| JSON API for mobile | Started | Sanctum installed. `routes/api.php` has `/api/v1/auth/login`, `/auth/me`, `/auth/logout`. The `/api/*` routes in `routes/web.php` are session-only helpers for the web pages. |
 | Roles and permissions | Ready | `employee` and `driver` already have the permissions the app needs (`RolePermissionSeeder`). |
 | Trip state changes | Ready, shared | `TripStateService` (`approve`, `bulkApprove`, `reject`, `start`, `complete`, `cancel`, `cancelSeries`), called by `TripStateController`. Ready for the API. |
 | Passenger check-in/out/no-show | Ready, shared | `PassengerAttendanceService` (`checkIn`, `checkOut`, `markNoShow`, `correctEvent`), called by `TripPassengerController`. Ready for the API. |
@@ -116,6 +116,8 @@ Put the API URL in `mobile/.env` as `EXPO_PUBLIC_API_URL`. Never put secrets in 
 Do these on a feature branch, with tests for each step.
 
 ### 6.1 Install Sanctum and the API routes
+
+**Done (2026-12-20).** Steps 6.1–6.3 are built: `routes/api.php`, `Api\V1\AuthController`, `Api\V1\LoginRequest`, `EnsureApiUserIsActive`, tests in `tests/Feature/Api/V1/AuthTest.php`. Sanctum was installed by hand (`composer require laravel/sanctum` plus `vendor:publish`) instead of `install:api`, because that command offers to run migrations on the dev database. The notes below are kept as the reference.
 
 ```bash
 php artisan install:api
@@ -310,7 +312,7 @@ Native changes (new native packages, permissions, app icon) need a new store bui
 ## 9. Definition of done for the MVP
 
 - [ ] Plan (`MOBILE_APP_PLAN.md`) updated: tracking sections and open questions in §14
-- [ ] Sanctum installed, login/logout/me working, tests passing
+- [x] Sanctum installed, login/logout/me working, tests passing
 - [x] Trip state rules moved out of `TripStateController` (`TripStateService`), web tests still passing
 - [x] Passenger attendance rules moved out of `TripPassengerController` (`PassengerAttendanceService`)
 - [x] Trip vehicle location moved out of `TripVehicleLocationController` (`TripVehicleLocationService`)

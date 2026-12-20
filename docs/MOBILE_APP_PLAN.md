@@ -1,6 +1,6 @@
 # VEMS Mobile App: Plan (MVP)
 
-Status: **Draft. Mobile app and mobile API not started.** The vehicle GPS tracking backend and web map from §4A are built (November 2026). Last checked against the code: 2026-12-20.
+Status: **Draft. Mobile API started (Sanctum login, 2026-12-20); mobile app not started.** The vehicle GPS tracking backend and web map from §4A are built (November 2026). Last checked against the code: 2026-12-20.
 
 This document describes **what** the app does: scope, API, business rules and open questions. **How** to build it (tools, setup, folder layout, order of work) is in [MOBILE_APP_DEVELOPMENT.md](MOBILE_APP_DEVELOPMENT.md).
 
@@ -38,8 +38,8 @@ Related docs: [ROLES.md](ROLES.md), [USER_MANUAL.md](USER_MANUAL.md), [DEPLOYMEN
 
 ### Current state of the repo (verified)
 
-- `laravel/sanctum` is **not** installed (`composer.json`).
-- There is **no** `routes/api.php` file. The only `/api/*` routes are in `routes/web.php` (`/api/stops`, `/api/geocoding/search`).
+- `laravel/sanctum` is installed (December 2026). Tokens last `SANCTUM_EXPIRATION` minutes (30 days by default) and are pruned nightly.
+- `routes/api.php` serves `/api/v1`: login, logout and me so far. The older `/api/stops` and `/api/geocoding/search` routes in `routes/web.php` are session helpers for the web pages.
 - Trip visibility already exists in `Trip::scopeVisibleTo()`.
 - Passenger check-in/out already exists in `PassengerAttendanceService` (called by `TripPassengerController`). Check-in opens only once the trip is `in_progress`, and GPS (`latitude`, `longitude`) is required.
 - **Passengers can check themselves in and out** of a trip they are on, while it is in progress (`capture-own-trip-attendance`, granted to `employee`). Drivers check in any passenger on their own vehicle's trip (`capture-passenger-attendance`).
@@ -579,7 +579,7 @@ Implementation:
 | Phase | Work | Output |
 |---|---|---|
 | 0. Decisions | Confirm role list, first audience (drivers), Android-only, hosting URL, store accounts | Signed-off scope |
-| 1. Backend auth | Install Sanctum, `routes/api.php`, login/me/logout, device registration, rate limit, tests | Token login works from Postman |
+| 1. Backend auth | **Done except device registration:** Sanctum, `routes/api.php`, login/me/logout, rate limit, tests. Still to do: `POST /devices` (with push, phase 7) | Token login works from Postman |
 | 2. Backend trips | Trip list/detail, start/complete, check-in/out/no-show with idempotency, tests | API complete for drivers |
 | 3. Mobile skeleton | Expo project, login, secure storage, API client, role-based tabs | Installable dev build |
 | 4. Driver screens | Today's trips, trip detail, check-in/out queue, start/complete, history | Driver flow works end-to-end |
@@ -655,7 +655,7 @@ Rough effort for one developer with Laravel and React experience: phases 1–2 a
 - [x] Trip state rules moved out of `TripStateController` into `TripStateService` (2026-12-20)
 - [x] Passenger attendance rules moved out of `TripPassengerController` into `PassengerAttendanceService` (2026-12-20)
 - [x] Trip vehicle location moved out of `TripVehicleLocationController` into `TripVehicleLocationService` (2026-12-20)
-- [ ] Sanctum added in a branch, tests passing
+- [x] Sanctum added, login/me/logout with tests (2026-12-20)
 - [ ] Production API host and TLS confirmed
 - [ ] Play Console account created
 - [ ] Privacy policy drafted

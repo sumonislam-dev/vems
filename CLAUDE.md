@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project overview
 
-VEMS is a Vehicle/Employee Management System built on the Laravel + React starter kit: **Laravel 12** (PHP 8.2) backend with **Inertia.js 2** driving a **React 19 + TypeScript** frontend (no separate REST/JSON API layer — controllers return `Inertia::render()` with page props). Styling is Tailwind v4 with shadcn/ui-style components. Auth/RBAC uses `spatie/laravel-permission`.
+VEMS is a Vehicle/Employee Management System built on the Laravel + React starter kit: **Laravel 13** (PHP 8.2) backend with **Inertia.js 3** driving a **React 19 + TypeScript** frontend (web controllers return `Inertia::render()` with page props). A separate JSON API under `/api/v1`, with Sanctum tokens, serves the mobile app (see "Mobile API" below). Styling is Tailwind v4 with shadcn/ui-style components. Auth/RBAC uses `spatie/laravel-permission`.
 
 Core domain: trip/transport management for a company fleet — vehicles, drivers (who are just `User` records), routes/stops, vendors, factories, departments, and a fairly elaborate trip lifecycle with audit logging, recurring trips, passenger check-in/out, and vehicle/route reassignment history.
 
@@ -44,13 +44,16 @@ php artisan setup:permissions
 ```
 **Fresh install / production:** `php artisan db:seed` creates only roles, permissions, zones and the real departments (`DepartmentSeeder`) in production (demo data is local-only); create the first admin with `php artisan vems:create-admin`. See `docs/DEPLOYMENT.md` (env, cron, queue worker, backups).
 
-**Scheduled jobs** (`routes/console.php`, times Asia/Dhaka; needs a `schedule:run` cron): `vems:expiry-reminders` (07:00, vehicle documents incl. route permit and driving licences, on milestone days only), `vems:trips-needing-attention` (07:30, overdue/long-running trips, notify only), and spatie/laravel-backup (`backup:clean`/`run`/`monitor`, nightly, to the `backups` disk).
+**Scheduled jobs** (`routes/console.php`, times Asia/Dhaka; needs a `schedule:run` cron): `vems:expiry-reminders` (07:00, vehicle documents incl. route permit and driving licences, on milestone days only), `vems:trips-needing-attention` (07:30, overdue/long-running trips, notify only), spatie/laravel-backup (`backup:clean`/`run`/`monitor`, nightly, to the `backups` disk), and `sanctum:prune-expired` (02:30, deletes expired mobile app tokens).
 
 `setup:permissions` makes the database match `RolePermissionSeeder` exactly, so it deletes or revokes anything not listed. On a live database use the add-only `php artisan permissions:update` (`--dry-run` to preview): it adds new permissions and roles and grants seeded roles their newly listed permissions, but never deletes or revokes anything.
 ## Architecture
 
 ### Request flow
-Every page is a Laravel route (`routes/web.php`, plus `routes/auth.php` / `routes/settings.php`) handled by a controller that calls `Inertia::render('pages/path', [...props])`. There is no client-side router or fetch-based API for CRUD — Inertia forms (`useForm` + `post`/`put`) submit directly to these routes. A handful of plain JSON endpoints exist under `/api/*` (e.g. `/api/stops`, `/api/drivers/available`) for autocomplete/lookup use from React components.
+Every page is a Laravel route (`routes/web.php`, plus `routes/auth.php` / `routes/settings.php`) handled by a controller that calls `Inertia::render('pages/path', [...props])`. There is no client-side router or fetch-based API for CRUD — Inertia forms (`useForm` + `post`/`put`) submit directly to these routes. A handful of plain JSON endpoints exist under `/api/*` (e.g. `/api/stops`, `/api/drivers/available`) for autocomplete/lookup use from React components. These are session routes for the web pages, not the mobile API.
+
+### Mobile API
+`routes/api.php` serves the mobile app under `/api/v1` (JSON only, `auth:sanctum` bearer tokens, `EnsureApiUserIsActive`). Controllers are in `app/Http/Controllers/Api/V1`, responses go through `app/Http/Resources/Api/V1`, tests are in `tests/Feature/Api/V1`. Login (`POST /api/v1/auth/login`) reuses the web `LoginRequest` rules; tokens last `SANCTUM_EXPIRATION` minutes (30 days by default). Trip rules the web and the app share live in services, not controllers: `TripStateService` (approve, reject, start, complete, cancel), `PassengerAttendanceService` (passenger check-in/out, no-show, corrections) and `VehicleTracking\TripVehicleLocationService`. They throw `TripActionException` for refused actions; web controllers turn that into a flash message, API controllers into a 422. Put new rules in the service so both get them. Scope and plan: `docs/MOBILE_APP_PLAN.md`, `docs/MOBILE_APP_DEVELOPMENT.md`.
 
 `HandleInertiaRequests` (`app/Http/Middleware/HandleInertiaRequests.php`) shares `auth.user`, `auth.permissions`, `auth.roles`, flash messages, and Ziggy route data on every request — this is how the frontend gets the current user's roles/permissions without a separate call.
 

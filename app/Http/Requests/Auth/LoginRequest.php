@@ -13,6 +13,8 @@ use Illuminate\Validation\ValidationException;
 
 class LoginRequest extends FormRequest
 {
+    public const FAILED_MESSAGE = 'These credentials do not match our records.';
+
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -67,16 +69,7 @@ class LoginRequest extends FormRequest
     {
         $this->ensureIsNotRateLimited();
 
-        $login = $this->input('login');
-        $password = $this->input('password');
-
-        // Determine if login input is email or username
-        $field = filter_var($login, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
-
-        $credentials = [
-            $field => $login,
-            'password' => $password,
-        ];
+        $credentials = $this->credentials();
 
         // Only active accounts may sign in; inactive/suspended ones are
         // turned away without being logged in at all
@@ -93,11 +86,28 @@ class LoginRequest extends FormRequest
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([
-                'login' => 'These credentials do not match our records.',
+                'login' => self::FAILED_MESSAGE,
             ]);
         }
 
         RateLimiter::clear($this->throttleKey());
+    }
+
+    /**
+     * The credentials to check: the login field is matched against the
+     * email column when it looks like an email, otherwise the username.
+     *
+     * @return array{email?: string, username?: string, password: string}
+     */
+    protected function credentials(): array
+    {
+        $login = (string) $this->input('login');
+        $field = filter_var($login, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
+
+        return [
+            $field => $login,
+            'password' => (string) $this->input('password'),
+        ];
     }
 
     /**

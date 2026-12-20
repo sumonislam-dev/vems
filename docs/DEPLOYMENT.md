@@ -25,6 +25,7 @@ Copy `.env.example` to `.env`, then set at least:
 | `QUEUE_CONNECTION` | `database` (needs the queue worker in step 5) |
 | `MAIL_*` | A real mail server (needed for password resets and backup alerts). Check it with `php artisan vems:test-mail you@example.org` |
 | `BACKUP_NOTIFY_EMAIL` | Who gets an email when a backup fails |
+| `SANCTUM_EXPIRATION` | Optional. How long a mobile app login lasts, in minutes (default `43200`, 30 days) |
 
 ## 3. Install
 
