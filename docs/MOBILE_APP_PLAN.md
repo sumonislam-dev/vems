@@ -41,7 +41,7 @@ Related docs: [ROLES.md](ROLES.md), [USER_MANUAL.md](USER_MANUAL.md), [DEPLOYMEN
 - `laravel/sanctum` is **not** installed (`composer.json`).
 - There is **no** `routes/api.php` file. The only `/api/*` routes are in `routes/web.php` (`/api/stops`, `/api/geocoding/search`).
 - Trip visibility already exists in `Trip::scopeVisibleTo()`.
-- Passenger check-in/out already exists in `TripPassengerController`. Check-in opens only once the trip is `in_progress`, and GPS (`latitude`, `longitude`) is required.
+- Passenger check-in/out already exists in `PassengerAttendanceService` (called by `TripPassengerController`). Check-in opens only once the trip is `in_progress`, and GPS (`latitude`, `longitude`) is required.
 - **Passengers can check themselves in and out** of a trip they are on, while it is in progress (`capture-own-trip-attendance`, granted to `employee`). Drivers check in any passenger on their own vehicle's trip (`capture-passenger-attendance`).
 - **Attendance follows the trips** (changed December 2026, `App\Services\TripDayAttendance`). Boarding a trip of a counted type (`training`, `inspection`, `complaints`, `incident inspection`) opens the passenger's day. Getting off the last counted trip closes it. The separate office check-in is gone: `AttendanceController::checkIn()` now only returns a message. Check-out, break start and break end still exist in `AttendanceController`, with GPS required. [ATTENDANCE_SYSTEM_PLAN.md](ATTENDANCE_SYSTEM_PLAN.md) still says "not yet implemented" and describes the older design, so treat it as out of date.
 - **Idempotency keys are already stored** for passenger events (`TripPassenger::createPassengerEvent()`) and attendance events (`AttendanceRecord::findByIdempotencyKey()`). See §8 for what is still missing.
@@ -342,7 +342,7 @@ The live map page on the web app is built: `/vehicles-tracking`, Leaflet, a mark
 - `routes/api.php` with a `v1` prefix and `auth:sanctum` middleware.
 - Add `app/Http/Controllers/Api/V1/` controllers. Each one is thin: validate, check permission, call the same model methods the web controllers call, return a Resource.
 - Add API Resources (`app/Http/Resources/Api/V1/`) so responses have stable shapes independent of Inertia props.
-- Move logic that sits in web controllers (the attendance checks in `TripPassengerController`, the trip vehicle location query in `TripVehicleLocationController`) into shared services or model methods. Do not copy it into the API controllers. Step-by-step: [MOBILE_APP_DEVELOPMENT.md](MOBILE_APP_DEVELOPMENT.md) §6.4.
+- Move logic that sits in web controllers (the trip vehicle location query in `TripVehicleLocationController`) into shared services or model methods. Do not copy it into the API controllers. Step-by-step: [MOBILE_APP_DEVELOPMENT.md](MOBILE_APP_DEVELOPMENT.md) §6.4.
 - Add a `device_tokens` table (user_id, token, platform, last_seen_at) for push.
 
 ### Mobile app structure (suggested; full layout in MOBILE_APP_DEVELOPMENT.md §7.2)
@@ -394,9 +394,9 @@ Types should mirror the API Resources, the same way `resources/js/types/` mirror
 | POST | `/trips` | Request a trip (no vehicle) | `create-trips` | `TripController@store`: `StoreTripRequest` + `TripCreator::create()` + `TripNotifier::requested()` |
 | POST | `/trips/{trip}/start` | Start trip | `edit-trips`, or driver of the vehicle with `check-in-trips` | `TripStateService::start()` |
 | POST | `/trips/{trip}/complete` | Complete trip | `edit-trips`, or driver of the vehicle with `check-out-trips` | `TripStateService::complete()` |
-| POST | `/trips/{trip}/passengers/{tp}/check-in` | Check in (GPS required, trip must be in progress) | `capture-passenger-attendance` + driver/`edit-trips`, or the passenger on their own row with `capture-own-trip-attendance` | `TripPassengerController@checkIn` |
-| POST | `/trips/{trip}/passengers/{tp}/check-out` | Check out | same as check-in | `TripPassengerController@checkOut` |
-| POST | `/trips/{trip}/passengers/{tp}/no-show` | Mark no-show | `capture-passenger-attendance` + driver/`edit-trips` | `TripPassengerController@markNoShow` |
+| POST | `/trips/{trip}/passengers/{tp}/check-in` | Check in (GPS required, trip must be in progress) | `capture-passenger-attendance` + driver/`edit-trips`, or the passenger on their own row with `capture-own-trip-attendance` | `PassengerAttendanceService::checkIn()` |
+| POST | `/trips/{trip}/passengers/{tp}/check-out` | Check out | same as check-in | `PassengerAttendanceService::checkOut()` |
+| POST | `/trips/{trip}/passengers/{tp}/no-show` | Mark no-show | `capture-passenger-attendance` + driver/`edit-trips` | `PassengerAttendanceService::markNoShow()` |
 | GET | `/trips/{trip}/passenger-events` | Event history for one trip | `view-trips` or driver of the trip | `TripController@passengerEvents` (filtered) |
 | GET | `/approvals` | Pending trips for the user | `approve-trips` or `approve-department-trips` | `TripController@index` with `status=pending` |
 | POST | `/trips/{trip}/approve` | Approve | `approve-trips` or department head | `TripStateService::approve()` |
@@ -529,7 +529,7 @@ Drivers often have weak signal. v1 does **not** support full offline use, but it
 1. Save each check-in/out/no-show locally with a generated `idempotency_key` (UUID) before sending.
 2. Send it. On success, remove it from the queue.
 3. On network failure, keep it in the queue and retry when the app is open or the network returns.
-4. The server must treat a repeated `idempotency_key` as "already done" and return the original result. **Half of this exists:** the models already return the existing event for a repeated key (`TripPassenger::createPassengerEvent()`, `AttendanceRecord::findByIdempotencyKey()`). But `TripPassengerController::checkIn()` checks the passenger's status *before* it reaches the model, so a retry after a timeout still gets "already checked in". The API must look up the key first and return the original event. Until then, the app must treat "already checked in" as success.
+4. The server must treat a repeated `idempotency_key` as "already done" and return the original result. **Half of this exists:** the models already return the existing event for a repeated key (`TripPassenger::createPassengerEvent()`, `AttendanceRecord::findByIdempotencyKey()`). But `PassengerAttendanceService::checkIn()` checks the passenger's status *before* it reaches the model, so a retry after a timeout still gets "already checked in". The API must look up the key first and return the original event. Until then, the app must treat "already checked in" as success.
 5. Show a visible "pending sync" badge on passengers with queued actions.
 
 ---
@@ -653,7 +653,8 @@ Rough effort for one developer with Laravel and React experience: phases 1–2 a
 - [ ] Complaint anonymity wording and emergency contact agreed (§14.14–15)
 - [ ] Status-change notification to complaint submitters added (§4.3A)
 - [x] Trip state rules moved out of `TripStateController` into `TripStateService` (2026-12-20)
-- [ ] Shared logic moved out of `TripPassengerController` and `TripVehicleLocationController` (MOBILE_APP_DEVELOPMENT.md §6.4)
+- [x] Passenger attendance rules moved out of `TripPassengerController` into `PassengerAttendanceService` (2026-12-20)
+- [ ] Shared logic moved out of `TripVehicleLocationController` (MOBILE_APP_DEVELOPMENT.md §6.4)
 - [ ] Sanctum added in a branch, tests passing
 - [ ] Production API host and TLS confirmed
 - [ ] Play Console account created

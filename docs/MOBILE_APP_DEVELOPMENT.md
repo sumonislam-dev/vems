@@ -23,7 +23,7 @@ This guide explains **how to build** the app: tools, setup, folder layout, and t
 | JSON API for mobile | Missing | No `routes/api.php`, no Sanctum. The `/api/*` routes in `routes/web.php` are session-only helpers for the web pages. |
 | Roles and permissions | Ready | `employee` and `driver` already have the permissions the app needs (`RolePermissionSeeder`). |
 | Trip state changes | Ready, shared | `TripStateService` (`approve`, `bulkApprove`, `reject`, `start`, `complete`, `cancel`, `cancelSeries`), called by `TripStateController`. Ready for the API. |
-| Passenger check-in/out/no-show | Ready (web) | `TripPassengerController`, with driver-only checks (`authorizeAttendanceAction`). |
+| Passenger check-in/out/no-show | Ready, shared | `PassengerAttendanceService` (`checkIn`, `checkOut`, `markNoShow`, `correctEvent`), called by `TripPassengerController`. Ready for the API. |
 | Employee attendance | Ready (web) | Follows trips (`TripDayAttendance`): checking in on a counted trip opens the day. Break and day check-out in `AttendanceController`. Already accepts `idempotency_key`. |
 | Complaints | Ready (web) | `TripFeedbackController`, `TripFeedbackStateController`. |
 | Vehicle GPS | Ready (web) | NITS vendor API (`app/Services/VehicleTracking/`), `vehicle_locations` table, fleet map, `GET /trips/{trip}/vehicle-location`. The phone does **not** need to send GPS for vehicles with a tracker. |
@@ -167,7 +167,7 @@ Today some rules live inside web controllers as `protected` methods. The API mus
 | Logic | Lives in now | Move to (suggestion) |
 |---|---|---|
 | Start / complete / approve / reject / cancel | `TripStateController` | **Done:** `App\Services\TripStateService` |
-| Passenger check-in/out/no-show and their checks (`authorizeAttendanceAction`, `ensureTripAcceptsAttendance`, ...) | `TripPassengerController` | `App\Services\PassengerAttendance` |
+| Passenger check-in/out/no-show and their checks (`authorizeAttendanceAction`, `ensureTripAcceptsAttendance`, ...) | `TripPassengerController` | **Done:** `App\Services\PassengerAttendanceService` |
 | Employee attendance | `AttendanceController` + `TripDayAttendance` | Keep `TripDayAttendance`; move the remaining controller logic next to it |
 | Trip request | `TripCreator` | Already shared, use it as it is |
 | Complaints | `TripFeedbackController` | `App\Services\ComplaintService` |
@@ -312,7 +312,8 @@ Native changes (new native packages, permissions, app icon) need a new store bui
 - [ ] Plan (`MOBILE_APP_PLAN.md`) updated: tracking sections and open questions in §14
 - [ ] Sanctum installed, login/logout/me working, tests passing
 - [x] Trip state rules moved out of `TripStateController` (`TripStateService`), web tests still passing
-- [ ] Shared logic moved out of `TripPassengerController` and `TripVehicleLocationController`
+- [x] Passenger attendance rules moved out of `TripPassengerController` (`PassengerAttendanceService`)
+- [ ] Shared logic moved out of `TripVehicleLocationController`
 - [ ] Driver endpoints (trips, start/complete, passenger attendance) with idempotency and tests
 - [ ] Employee endpoints (my trips, attendance, trip request, vehicle location, complaints) with tests
 - [ ] Push: `device_tokens`, Expo channel on `TripNotifier`

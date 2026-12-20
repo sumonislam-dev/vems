@@ -63,7 +63,7 @@ class AttendanceController extends Controller implements HasMiddleware
     /**
      * The day is no longer opened from the office. It opens when the employee
      * checks in on a counted trip (training, inspection, complaints, incident
-     * inspection) — see TripDayAttendance and TripPassengerController::checkIn().
+     * inspection) — see TripDayAttendance and PassengerAttendanceService::checkIn().
      */
     public function checkIn(Request $request)
     {
