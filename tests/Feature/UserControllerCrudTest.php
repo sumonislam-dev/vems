@@ -3,6 +3,7 @@
 use App\Models\Trip;
 use App\Models\TripRecurringGroup;
 use App\Models\User;
+use App\Models\Zone;
 use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -101,6 +102,66 @@ it('shows a single user to someone with view-users permission', function () {
         ->component('users/show')
         ->where('user.id', $target->id)
     );
+});
+
+it('shows every zone of a user with several zones on the index and show pages', function () {
+    seedUserCrudPermissions();
+    $actor = makeUserCrudActor(['view-users']);
+    $target = makeUserCrudTarget();
+    Permission::firstOrCreate(['name' => 'view-all-zones', 'guard_name' => 'web']);
+    $dhaka = Zone::create(['name' => 'Dhaka', 'code' => 'DHK', 'is_active' => true]);
+    $ctg = Zone::create(['name' => 'Chattogram', 'code' => 'CTG', 'is_active' => true]);
+    Zone::applyAccess($target, 'specific', [$dhaka->id, $ctg->id]);
+
+    $zoneNames = fn ($zones) => collect($zones)->pluck('name')->sort()->values()->all() === ['Chattogram', 'Dhaka'];
+
+    // Filtering by the secondary zone still finds them
+    $this->actingAs($actor)->get('/users?'.http_build_query(['filters' => ['zone_id' => [$ctg->id]]]))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('users.data', fn ($users) => collect($users)->pluck('id')->contains($target->id))
+            ->where('users.data', fn ($users) => $zoneNames(collect($users)->firstWhere('id', $target->id)['access_zones']))
+        );
+
+    $this->actingAs($actor)->get("/users/{$target->id}")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('user.access_zones', $zoneNames)
+            ->where('hasAllZoneAccess', false)
+        );
+});
+
+it('shows an admin\'s saved zones in the edit form, and All Zones when none are saved', function () {
+    seedUserCrudPermissions();
+    $actor = makeUserCrudActor(['edit-users']);
+    $allZones = Permission::firstOrCreate(['name' => 'view-all-zones', 'guard_name' => 'web']);
+    Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web'])->givePermissionTo($allZones);
+    $dhaka = Zone::create(['name' => 'Dhaka', 'code' => 'DHK', 'is_active' => true]);
+    $ctg = Zone::create(['name' => 'Chattogram', 'code' => 'CTG', 'is_active' => true]);
+
+    $zonedAdmin = makeUserCrudTarget();
+    $zonedAdmin->assignRole('admin');
+    Zone::applyAccess($zonedAdmin, 'specific', [$dhaka->id, $ctg->id]);
+
+    $this->actingAs($actor)->get("/users/{$zonedAdmin->id}/edit")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('hasAllZoneAccess', false)
+            ->where('currentZoneIds', fn ($ids) => collect($ids)->sort()->values()->all() === collect([$dhaka->id, $ctg->id])->sort()->values()->all())
+        );
+
+    $plainAdmin = makeUserCrudTarget();
+    $plainAdmin->assignRole('admin');
+
+    $this->actingAs($actor)->get("/users/{$plainAdmin->id}/edit")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page->where('hasAllZoneAccess', true));
+
+    // Choosing All Zones explicitly still reads as All Zones afterwards
+    Zone::applyAccess($zonedAdmin, 'all');
+
+    $this->actingAs($actor)->get("/users/{$zonedAdmin->fresh()->id}/edit")
+        ->assertInertia(fn ($page) => $page->where('hasAllZoneAccess', true));
 });
 
 // --- store --------------------------------------------------------------

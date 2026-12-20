@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import AppSidebarLayout from '@/layouts/app/app-sidebar-layout';
 import { useCan } from '@/lib/permissions';
 import { formatDate } from '@/lib/utils';
+import { userZonesLabel } from '@/lib/zones';
 import { BreadcrumbItem, ColumnFilter, DataTableColumn, type SharedData } from '@/types';
 import { Head, router, usePage } from '@inertiajs/react';
 import { Download, Edit, Eye, Mail, Plus, Shield, Trash2, Upload, User, UserCheck, UserX } from 'lucide-react';
@@ -22,6 +23,7 @@ interface User {
     department: { name: string } | null;
     zone: { name: string } | null;
     access_zones: Array<{ id: number; name: string }>;
+    has_all_zones: boolean;
     status: string;
     area: string | null;
     roles: Array<{ name: string }>;
@@ -173,10 +175,7 @@ export default function UsersIndex({ users, filterOptions, stats, queryParams }:
                 key: 'zone',
                 label: 'Zone',
                 filterable: true,
-                render: (value, row) => {
-                    const zoneNames = row.access_zones?.length ? row.access_zones.map((z) => z.name).join(', ') : value?.name;
-                    return <span className="text-sm">{zoneNames || 'No Zone'}</span>;
-                },
+                render: (value, row) => <span className="text-sm">{userZonesLabel(row.access_zones, value, row.has_all_zones)}</span>,
             },
             {
                 key: 'area',

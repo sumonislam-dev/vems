@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import AppSidebarLayout from '@/layouts/app/app-sidebar-layout';
 import { useCan } from '@/lib/permissions';
+import { userZonesLabel } from '@/lib/zones';
 import { BreadcrumbItem, User } from '@/types';
 import { Head, router } from '@inertiajs/react';
 import {
@@ -31,6 +32,7 @@ import {
 
 interface ShowUserProps {
     user: User;
+    hasAllZoneAccess?: boolean;
 }
 
 const breadcrumbs: BreadcrumbItem[] = [
@@ -39,7 +41,7 @@ const breadcrumbs: BreadcrumbItem[] = [
     { title: 'User Details', href: '#' },
 ];
 
-export default function ShowUser({ user }: ShowUserProps) {
+export default function ShowUser({ user, hasAllZoneAccess = false }: ShowUserProps) {
     const can = useCan();
 
     const handleDelete = async () => {
@@ -193,6 +195,14 @@ export default function ShowUser({ user }: ShowUserProps) {
                                             <p className="text-sm">Department #{user.department_id}</p>
                                         </div>
                                     )}
+
+                                    <div className="space-y-1">
+                                        <div className="flex items-center space-x-2">
+                                            <MapPin className="h-4 w-4 text-muted-foreground" />
+                                            <label className="text-sm font-medium text-muted-foreground">Zones</label>
+                                        </div>
+                                        <p className="text-sm">{userZonesLabel(user.access_zones, user.zone, hasAllZoneAccess)}</p>
+                                    </div>
 
                                     {user.blood_group && (
                                         <div className="space-y-1">

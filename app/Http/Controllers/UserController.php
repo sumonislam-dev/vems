@@ -75,7 +75,7 @@ class UserController extends Controller implements HasMiddleware
             'average_rating',
         ])
             ->nonDrivers()
-            ->with(['department:id,name', 'zone:id,name', 'accessZones:id,name', 'roles:id,name']);
+            ->with(['department:id,name', 'zone:id,name', 'accessZones:id,name', 'roles:id,name', 'permissions:id,name']);
 
         // Apply search
         if (! empty($validated['search'])) {
@@ -108,7 +108,7 @@ class UserController extends Controller implements HasMiddleware
             }
 
             if (! empty($filters['zone_id'])) {
-                $query->whereIn('zone_id', $filters['zone_id']);
+                $query->inZones($filters['zone_id']);
             }
 
             if (! empty($filters['blood_group'])) {
@@ -149,6 +149,8 @@ class UserController extends Controller implements HasMiddleware
                 'driver_status' => $user->driver_status,
                 'department' => $user->department,
                 'zone' => $user->zone,
+                'access_zones' => $user->accessZones,
+                'has_all_zones' => $user->hasAllZonesSetting(),
                 'blood_group' => $user->blood_group,
                 'phone' => $user->personal_phone ?? $user->official_phone,
                 'roles' => $user->roles,
@@ -279,7 +281,7 @@ class UserController extends Controller implements HasMiddleware
      */
     public function show(User $user): Response
     {
-        $user->load(['department', 'roles', 'permissions']);
+        $user->load(['department', 'zone:id,name', 'accessZones:id,name', 'roles', 'permissions']);
 
         // Calculate additional stats for drivers
         if ($user->isDriver()) {
@@ -298,6 +300,7 @@ class UserController extends Controller implements HasMiddleware
 
         return Inertia::render('users/show', [
             'user' => $user,
+            'hasAllZoneAccess' => $user->hasAllZonesSetting(),
         ]);
     }
 
@@ -353,7 +356,7 @@ class UserController extends Controller implements HasMiddleware
             'departments' => $departments,
             'zones' => $zones,
             'currentZoneIds' => $currentZoneIds,
-            'hasAllZoneAccess' => $user->can('view-all-zones'),
+            'hasAllZoneAccess' => $user->hasAllZonesSetting(),
             'vendors' => $vendors,
             'roles' => $roles,
             'userRoles' => $userRoles,
@@ -602,7 +605,7 @@ class UserController extends Controller implements HasMiddleware
             }
 
             if (! empty($filters['zone_id'])) {
-                $query->whereIn('zone_id', $filters['zone_id']);
+                $query->inZones($filters['zone_id']);
             }
 
             if (! empty($filters['blood_group'])) {

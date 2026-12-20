@@ -226,6 +226,34 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
+     * Whether the user's zone setting reads "All Zones": chosen explicitly
+     * (a direct view-all-zones grant, see Zone::applyAccess()), or all-zone
+     * access through their role (admin/super-admin) with no zones picked.
+     * Admins see every zone either way: zones picked for them only change
+     * what the forms and lists show.
+     */
+    public function hasAllZonesSetting(): bool
+    {
+        if ($this->permissions->contains('name', 'view-all-zones')) {
+            return true;
+        }
+
+        return $this->accessZones->isEmpty() && $this->can('view-all-zones');
+    }
+
+    /**
+     * Users in any of these zones: as their primary zone_id or one of their
+     * access zones (so a user given several zones matches each of them).
+     */
+    public function scopeInZones($query, array $zoneIds)
+    {
+        return $query->where(function ($q) use ($zoneIds) {
+            $q->whereIn('users.zone_id', $zoneIds)
+                ->orWhereHas('accessZones', fn ($z) => $z->whereIn('zones.id', $zoneIds));
+        });
+    }
+
+    /**
      * Departments this user is the head of (departments.head_id)
      */
     public function headedDepartments(): HasMany

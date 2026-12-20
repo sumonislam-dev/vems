@@ -81,6 +81,7 @@ class DriverController extends Controller implements HasMiddleware
                 'zone:id,name',
                 'accessZones:id,name',
                 'roles:id,name',
+                'permissions:id,name',
                 'assignedVehicles:id,driver_id,registration_number,brand,model,vehicle_type',
                 'vendor:id,name,status',
             ])
@@ -122,7 +123,7 @@ class DriverController extends Controller implements HasMiddleware
             }
 
             if (! empty($filters['zone_id'])) {
-                $query->whereIn('zone_id', $filters['zone_id']);
+                $query->inZones($filters['zone_id']);
             }
 
             if (! empty($filters['blood_group'])) {
@@ -165,6 +166,8 @@ class DriverController extends Controller implements HasMiddleware
                 'driver_status' => $user->driver_status,
                 'department' => $user->department,
                 'zone' => $user->zone,
+                'access_zones' => $user->accessZones,
+                'has_all_zones' => $user->hasAllZonesSetting(),
                 'blood_group' => $user->blood_group,
                 'area' => $user->area,
                 'phone' => $user->personal_phone ?? $user->official_phone,
@@ -310,7 +313,7 @@ class DriverController extends Controller implements HasMiddleware
             }
 
             if (! empty($filters['zone_id'])) {
-                $query->whereIn('zone_id', $filters['zone_id']);
+                $query->inZones($filters['zone_id']);
             }
 
             if (! empty($filters['blood_group'])) {
@@ -480,7 +483,7 @@ class DriverController extends Controller implements HasMiddleware
             abort(404, 'Driver not found');
         }
 
-        $driver->load(['department', 'roles', 'vendor.contactPersons', 'driverTrips' => function ($query) {
+        $driver->load(['department', 'zone:id,name', 'accessZones:id,name', 'roles', 'vendor.contactPersons', 'driverTrips' => function ($query) {
             $query->latest()->limit(10)->select('id', 'trip_number', 'scheduled_date', 'trip_type', 'description', 'status', 'driver_id');
         }]);
 
@@ -501,6 +504,7 @@ class DriverController extends Controller implements HasMiddleware
 
         return Inertia::render('drivers/show', [
             'user' => $driver,
+            'hasAllZoneAccess' => $driver->hasAllZonesSetting(),
             'driverStats' => $driverStats,
             'recentTrips' => $driver->driverTrips,
             'vehicleAssignments' => $vehicleAssignments,
@@ -546,7 +550,7 @@ class DriverController extends Controller implements HasMiddleware
             'departments' => $departments,
             'zones' => $zones,
             'currentZoneIds' => $currentZoneIds,
-            'hasAllZoneAccess' => $driver->can('view-all-zones'),
+            'hasAllZoneAccess' => $driver->hasAllZonesSetting(),
             'vendors' => $vendors,
             'roles' => $roles,
             'userRoles' => $userRoles,
