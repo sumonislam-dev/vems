@@ -49,6 +49,10 @@ class PassengerAttendanceService
         $this->ensurePassengerBelongsToTrip($trip, $passenger);
         $this->ensureTripAcceptsAttendance($trip);
 
+        if ($previous = $this->alreadyRecorded($passenger, $input, 'check_in')) {
+            return $previous;
+        }
+
         // Attendance is recorded from the trip: check-in opens only when it has started
         if ($trip->status !== TripStatus::InProgress->value) {
             throw new TripActionException('Check-in opens when the trip starts.');
@@ -73,6 +77,10 @@ class PassengerAttendanceService
         $this->ensurePassengerBelongsToTrip($trip, $passenger);
         $this->ensureTripAcceptsAttendance($trip);
 
+        if ($previous = $this->alreadyRecorded($passenger, $input, 'check_out')) {
+            return $previous;
+        }
+
         if ($passenger->status !== 'boarded') {
             throw new TripActionException('Passenger must be checked in before checking out.');
         }
@@ -90,6 +98,10 @@ class PassengerAttendanceService
         $this->authorizeAttendanceAction($actor, $trip);
         $this->ensurePassengerBelongsToTrip($trip, $passenger);
         $this->ensureTripAcceptsAttendance($trip);
+
+        if ($previous = $this->alreadyRecorded($passenger, $input, 'no_show')) {
+            return $previous;
+        }
 
         $validated = Validator::make($input, [
             'event_time' => 'nullable|date',
@@ -134,6 +146,37 @@ class PassengerAttendanceService
     }
 
     /**
+     * Whether $user may record any passenger on this trip (check in, check
+     * out, no-show, correct): users with edit-trips, or the driver assigned
+     * to the trip's vehicle. Passengers recording themselves are separate,
+     * see authorizeCheckInOut().
+     */
+    public function mayManage(User $user, Trip $trip): bool
+    {
+        return $user->can('edit-trips') || ($trip->vehicle && $trip->vehicle->driver_id === $user->id);
+    }
+
+    /**
+     * A retry of an action that already went through: the same
+     * idempotency_key was recorded for this passenger and event type. The
+     * mobile app resends queued actions after a lost connection, so the
+     * retry gets the original event back instead of "already checked in".
+     */
+    private function alreadyRecorded(TripPassenger $passenger, array $input, string $eventType): ?TripPassengerEvent
+    {
+        $key = $input['idempotency_key'] ?? null;
+
+        if (! is_string($key) || $key === '') {
+            return null;
+        }
+
+        return $passenger->passengerEvents()
+            ->where('idempotency_key', $key)
+            ->where('event_type', $eventType)
+            ->first();
+    }
+
+    /**
      * The attributes stored on the passenger event. When no stop is given,
      * check-in defaults to the passenger's pickup stop and check-out to
      * their drop-off stop.
@@ -173,9 +216,7 @@ class PassengerAttendanceService
      */
     private function authorizeAttendanceAction(User $user, Trip $trip): void
     {
-        $isAssignedDriver = $trip->vehicle && $trip->vehicle->driver_id === $user->id;
-
-        abort_unless($user->can('edit-trips') || $isAssignedDriver, 403);
+        abort_unless($this->mayManage($user, $trip), 403);
     }
 
     /**
@@ -186,9 +227,8 @@ class PassengerAttendanceService
     private function authorizeCheckInOut(User $user, Trip $trip, TripPassenger $passenger): void
     {
         $isSelf = (int) $passenger->user_id === (int) $user->id;
-        $canManageTrip = $user->can('edit-trips') || ($trip->vehicle && $trip->vehicle->driver_id === $user->id);
 
-        if ($isSelf && ! $canManageTrip && $user->can('capture-own-trip-attendance')) {
+        if ($isSelf && ! $this->mayManage($user, $trip) && $user->can('capture-own-trip-attendance')) {
             abort_unless($trip->status === TripStatus::InProgress->value, 403);
 
             return;

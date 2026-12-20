@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Exceptions\AttendanceActionException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -76,7 +77,7 @@ class AttendanceRecord extends Model
         }
 
         if (in_array($this->status, ['checked_in', 'on_break'], true)) {
-            throw new RuntimeException('Already checked in today.');
+            throw new AttendanceActionException('Already checked in today.');
         }
 
         return DB::transaction(function () use ($eventAttributes) {
@@ -100,7 +101,7 @@ class AttendanceRecord extends Model
         }
 
         if ($this->status !== 'checked_in') {
-            throw new RuntimeException('Cannot start a break unless currently checked in.');
+            throw new AttendanceActionException('Cannot start a break unless currently checked in.');
         }
 
         return DB::transaction(function () use ($eventAttributes) {
@@ -118,7 +119,7 @@ class AttendanceRecord extends Model
         }
 
         if ($this->status !== 'on_break') {
-            throw new RuntimeException('Cannot end a break that is not open.');
+            throw new AttendanceActionException('Cannot end a break that is not open.');
         }
 
         return DB::transaction(function () use ($eventAttributes) {
@@ -141,7 +142,7 @@ class AttendanceRecord extends Model
         }
 
         if (! in_array($this->status, ['checked_in', 'on_break'], true)) {
-            throw new RuntimeException('Cannot check out unless currently checked in or on break.');
+            throw new AttendanceActionException('Cannot check out unless currently checked in or on break.');
         }
 
         return DB::transaction(function () use ($eventAttributes) {

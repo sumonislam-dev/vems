@@ -13,6 +13,21 @@ class TripFeedback extends Model
 
     protected $table = 'trip_feedback';
 
+    public const CATEGORIES = [
+        'driver_behavior' => 'Driver Behavior',
+        'vehicle_condition' => 'Vehicle Condition',
+        'punctuality' => 'Punctuality',
+        'safety' => 'Safety',
+        'route' => 'Route',
+        'other' => 'Other',
+    ];
+
+    public const TYPES = ['feedback' => 'Feedback', 'complaint' => 'Complaint'];
+
+    public const PRIORITIES = ['low', 'medium', 'high', 'critical'];
+
+    public const STATUSES = ['open', 'in_review', 'resolved', 'closed'];
+
     protected $fillable = [
         'trip_id',
         'submitted_by',

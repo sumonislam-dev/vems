@@ -4,10 +4,15 @@ namespace App\Notifications;
 
 use App\Enums\TripStatus;
 use App\Models\Trip;
+use App\Notifications\Channels\ExpoPushChannel;
+use App\Notifications\Concerns\PushesToDevices;
 use Illuminate\Notifications\Notification;
 
+/** Shown in the bell and pushed to the user's phones */
 class TripStatusUpdated extends Notification
 {
+    use PushesToDevices;
+
     public function __construct(protected Trip $trip, protected string $status) {}
 
     /**
@@ -15,7 +20,7 @@ class TripStatusUpdated extends Notification
      */
     public function via(mixed $notifiable): array
     {
-        return ['database'];
+        return ['database', ExpoPushChannel::class];
     }
 
     public function toDatabase(mixed $notifiable): array

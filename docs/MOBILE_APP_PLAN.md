@@ -1,6 +1,6 @@
 # VEMS Mobile App: Plan (MVP)
 
-Status: **Draft. Mobile app and mobile API not started.** The vehicle GPS tracking backend and web map from §4A are built (November 2026). Last checked against the code: 2026-12-20.
+Status: **Draft. Mobile API built (login, the driver trip flow, employee attendance, trip requests, complaints, approvals and push notifications, 2026-12-20); mobile app not started.** The vehicle GPS tracking backend and web map from §4A are built (November 2026). Last checked against the code: 2026-12-20.
 
 This document describes **what** the app does: scope, API, business rules and open questions. **How** to build it (tools, setup, folder layout, order of work) is in [MOBILE_APP_DEVELOPMENT.md](MOBILE_APP_DEVELOPMENT.md).
 
@@ -38,8 +38,8 @@ Related docs: [ROLES.md](ROLES.md), [USER_MANUAL.md](USER_MANUAL.md), [DEPLOYMEN
 
 ### Current state of the repo (verified)
 
-- `laravel/sanctum` is **not** installed (`composer.json`).
-- There is **no** `routes/api.php` file. The only `/api/*` routes are in `routes/web.php` (`/api/stops`, `/api/geocoding/search`).
+- `laravel/sanctum` is installed (December 2026). Tokens last `SANCTUM_EXPIRATION` minutes (30 days by default) and are pruned nightly.
+- `routes/api.php` serves `/api/v1`: login, logout and me so far. The older `/api/stops` and `/api/geocoding/search` routes in `routes/web.php` are session helpers for the web pages.
 - Trip visibility already exists in `Trip::scopeVisibleTo()`.
 - Passenger check-in/out already exists in `PassengerAttendanceService` (called by `TripPassengerController`). Check-in opens only once the trip is `in_progress`, and GPS (`latitude`, `longitude`) is required.
 - **Passengers can check themselves in and out** of a trip they are on, while it is in progress (`capture-own-trip-attendance`, granted to `employee`). Drivers check in any passenger on their own vehicle's trip (`capture-passenger-attendance`).
@@ -387,32 +387,36 @@ Types should mirror the API Resources, the same way `resources/js/types/` mirror
 | POST | `/auth/login` | Username or email + password → token (active users only) | none (rate-limited) | `Auth\LoginRequest` logic |
 | POST | `/auth/logout` | Revoke current token | auth | new |
 | GET | `/auth/me` | User, roles, permissions | auth | `HandleInertiaRequests` shape |
-| POST | `/devices` | Register push token | auth | new |
+| POST | `/devices` | Register or refresh the phone's Expo push token (`token`, `platform` android\|ios, `device_name`); tied to the current login | auth | `DeviceController` |
+| DELETE | `/devices` | Stop pushes to this phone (`token`) | auth | `DeviceController` |
+| GET | `/notifications` | In-app notifications, newest first, `?unread=1`, `meta.unread_count`; ids for the app in `payload` | `view-notifications` | `NotificationController` (same rows as the web bell) |
+| POST | `/notifications/{id}/read`, `/notifications/read-all` | Mark read | `view-notifications` | same |
 | GET | `/trips` | Trip list, filters: `date`, `status`, `scope=today\|upcoming\|history` | `view-trips` or `view-own-trips` | `TripController@index`, `Trip::scopeVisibleTo()` |
 | GET | `/trips/{trip}` | Trip detail with passengers and their status | same as above, plus `Trip::scopeVisibleTo()` | `TripController@show` |
-| GET | `/trips/options` | Choices for the request form: trip types, departments, routes, stops, factories | `create-trips` | `TripController@create` (props as JSON) |
-| POST | `/trips` | Request a trip (no vehicle) | `create-trips` | `TripController@store`: `StoreTripRequest` + `TripCreator::create()` + `TripNotifier::requested()` |
+| GET | `/trips/options` | Choices for the request form: trip types (with `counts_attendance`), priorities, departments, `default_department_id`, routes with stops, factories, logistics, user groups with members; vehicles only with `assign-vehicles` (`can_assign_vehicle`) | `create-trips` | `Api\V1\TripOptionsController@index` (same lists as `TripController@create`) |
+| GET | `/trips/options/passengers?search=&limit=` | Active employees by name or employee ID, max 50 (no full staff list) | `create-trips` | `Api\V1\TripOptionsController@passengers` |
+| POST | `/trips` | Request one trip on one date (no vehicle unless the user assigns vehicles); `is_recurring` must be false or left out. Returns 201 with the trip detail | `create-trips` | `Api\V1\StoreTripRequest` (web rules minus recurring) + `TripCreator::create()` + `TripNotifier::requested()` |
 | POST | `/trips/{trip}/start` | Start trip | `edit-trips`, or driver of the vehicle with `check-in-trips` | `TripStateService::start()` |
 | POST | `/trips/{trip}/complete` | Complete trip | `edit-trips`, or driver of the vehicle with `check-out-trips` | `TripStateService::complete()` |
 | POST | `/trips/{trip}/passengers/{tp}/check-in` | Check in (GPS required, trip must be in progress) | `capture-passenger-attendance` + driver/`edit-trips`, or the passenger on their own row with `capture-own-trip-attendance` | `PassengerAttendanceService::checkIn()` |
 | POST | `/trips/{trip}/passengers/{tp}/check-out` | Check out | same as check-in | `PassengerAttendanceService::checkOut()` |
 | POST | `/trips/{trip}/passengers/{tp}/no-show` | Mark no-show | `capture-passenger-attendance` + driver/`edit-trips` | `PassengerAttendanceService::markNoShow()` |
 | GET | `/trips/{trip}/passenger-events` | Event history for one trip | `view-trips` or driver of the trip | `TripController@passengerEvents` (filtered) |
-| GET | `/approvals` | Pending trips for the user | `approve-trips` or `approve-department-trips` | `TripController@index` with `status=pending` |
-| POST | `/trips/{trip}/approve` | Approve | `approve-trips` or department head | `TripStateService::approve()` |
+| GET | `/approvals` | Pending trips the user may decide on (all with `approve-trips`, a head's own departments otherwise), soonest first, with `requester` | `approve-trips`, `reject-trips` or `approve-department-trips` | `Trip::scopeAwaitingDecisionBy()` |
+| POST | `/trips/{trip}/approve` | Approve; returns the trip detail. `actions.can_approve` / `can_reject` on the detail say whether to show the buttons | `approve-trips` or department head | `TripStateService::approve()` |
 | POST | `/trips/{trip}/reject` | Reject with reason | `reject-trips` or department head | `TripStateService::reject()` |
-| GET | `/attendance/today` | Today's record: status, check-in/out times, breaks, `attendance_mode`, the trip that opened the day | `capture-own-attendance` | `AttendanceController@index` (new JSON wrapper) |
-| POST | `/attendance/break-start` | Start break (GPS required) | `capture-own-attendance` | `AttendanceController@breakStart` |
-| POST | `/attendance/break-end` | End break (GPS required) | `capture-own-attendance` | `AttendanceController@breakEnd` |
-| POST | `/attendance/check-out` | Check out of the day (GPS required), optional `factory_id` / `location_name` | `capture-own-attendance` | `AttendanceController@checkOut` |
-| GET | `/attendance/history` | Own attendance records, paginated, filter by date range | `capture-own-attendance` | new (scoped to own user) |
+| GET | `/attendance/today` | Today's day (null before it opens) with events and the trip that opened it, `status`, `attendance_mode`, `actions` (`can_start_break`, `can_end_break`, `can_check_out`), and today's trip rows with `counts_attendance` | `capture-own-attendance` | `AttendanceService` (`todaysRecord`, `allowedActions`) + `TodayTripRows` |
+| POST | `/attendance/break-start` | Start break (GPS required) | `capture-own-attendance` | `AttendanceService::startBreak()` |
+| POST | `/attendance/break-end` | End break (GPS required) | `capture-own-attendance` | `AttendanceService::endBreak()` |
+| POST | `/attendance/check-out` | Check out of the day (GPS required), optional `factory_id` / `location_name` | `capture-own-attendance` | `AttendanceService::checkOut()` (also checks the user out of trips still running) |
+| GET | `/attendance/history` | Own attendance days, newest first, paginated (`per_page` ≤ 50), `from` / `to` dates | `capture-own-attendance` | `AttendanceService::historyQuery()` |
 | GET | `/trips/{trip}/vehicle-location` | Vehicle's last position, `is_stale`, route stops; only inside the window in §4A.7 | `track-trip-vehicle` + trip visible to user (`Trip::scopeVisibleTo()`) | `TripVehicleLocationService::forUser()` (the web route returns the same JSON) |
 | GET | `/vehicles/live` | Vehicles with last position, for a manager map (only if managers get the map in the app) | `view-vehicle-tracking` | `VehicleLocationController@index` |
 | GET | `/vehicles/{vehicle}/trail?minutes=` | Points for the last N minutes (max 60) | `view-vehicle-tracking` | `VehicleLocationController@trail` |
-| GET | `/complaints/options` | Categories, and the user's trips eligible for a complaint | `create-complaints` | new (wraps `TripFeedbackController::create`) |
-| GET | `/complaints` | Own complaints (or all, with `view-complaints`), paginated | `view-own-complaints` / `view-complaints` | `TripFeedbackController@index` |
-| POST | `/complaints` | File complaint or feedback (§4.3A) | `create-complaints`, trip in user's scope | `TripFeedbackController@store` |
-| GET | `/complaints/{complaint}` | One complaint with status and resolution notes | owner or `view-complaints` | `TripFeedbackController@show` |
+| GET | `/complaints/options` | Types, categories, and the user's trips from the last 60 days up to today that they may file about (max 100) | `create-complaints` | `ComplaintService::tripsFor()` |
+| GET | `/complaints` | Own complaints (or all, with `view-complaints`; `?mine=1` for own only), newest first, `status[]`, `type`, `per_page` ≤ 50 | `view-own-complaints` / `view-complaints` | `TripFeedback::visibleTo()` |
+| POST | `/complaints` | File complaint or feedback (§4.3A). `priority` is ignored (starts `low`). Returns 201 | `create-complaints`, trip in user's scope | `ComplaintService::submit()` |
+| GET | `/complaints/{complaint}` | One complaint with status and resolution notes; `submitter` is null on an anonymous entry for anyone but the submitter | owner or `view-complaints` | `ComplaintService::mayView()` |
 
 There is no `/attendance/check-in` endpoint: the day opens from a trip check-in (§2, §6.4).
 
@@ -457,6 +461,8 @@ Taken from the code (`App\Services\TripDayAttendance`, `AttendanceController`, `
 - **Location:** GPS is required on break and check-out, and shown, not enforced. A check-out outside the geofence is flagged (`flagIfOutsideGeofence`), not rejected.
 
 ## 7. Data shapes (draft)
+
+**Built shapes (2026-12-20):** the real responses are defined by `app/Http/Resources/Api/V1/` (`TripResource`, `TripDetailResource` with `passengers` and `actions`, `TripPassengerResource`, `AttendanceDayResource`, `ComplaintResource`, `UserResource`) and shown in `tests/Feature/Api/V1/`. Lists and single trips are wrapped in `data` (lists add `links` and `meta`). Use those over the drafts below.
 
 ### Login response
 
@@ -529,7 +535,7 @@ Drivers often have weak signal. v1 does **not** support full offline use, but it
 1. Save each check-in/out/no-show locally with a generated `idempotency_key` (UUID) before sending.
 2. Send it. On success, remove it from the queue.
 3. On network failure, keep it in the queue and retry when the app is open or the network returns.
-4. The server must treat a repeated `idempotency_key` as "already done" and return the original result. **Half of this exists:** the models already return the existing event for a repeated key (`TripPassenger::createPassengerEvent()`, `AttendanceRecord::findByIdempotencyKey()`). But `PassengerAttendanceService::checkIn()` checks the passenger's status *before* it reaches the model, so a retry after a timeout still gets "already checked in". The API must look up the key first and return the original event. Until then, the app must treat "already checked in" as success.
+4. The server must treat a repeated `idempotency_key` as "already done" and return the original result. **Built (2026-12-20) for passenger check-in, check-out and no-show:** `PassengerAttendanceService` looks up the key before the status checks and returns the original event (HTTP 200, same `event.id`). Attendance events (`AttendanceRecord::findByIdempotencyKey()`) already did this. Trip start and complete have no key: a retried start gets "Trip cannot be started in current status.", which the app should treat as done when the trip is already `in_progress`.
 5. Show a visible "pending sync" badge on passengers with queued actions.
 
 ---
@@ -546,10 +552,11 @@ Drivers often have weak signal. v1 does **not** support full offline use, but it
 | Vehicle assigned, for passengers | passengers on the trip | **Not sent today** (only the requester is told). Decide in §14 |
 | Complaint status changed | submitter | **Not sent today** (§4.3A) |
 
-Implementation:
-- Add a push channel to the existing notifications, or a listener on `TripNotifier` that sends to all `device_tokens` of recipients.
-- Tokens are removed when the server gets an invalid-token error from Expo/FCM.
-- Respect recipient zones: `App\Support\NotificationRecipients::withPermission()` already filters recipients, so reuse it.
+Implementation (built 2026-12-20):
+- Every notification above is also pushed: `AlertNotification`, `TripStatusUpdated` and `ComplaintAssigned` send through `ExpoPushChannel` next to `database`, so recipients and zones stay exactly as for the bell. The push body is the bell message; its `data` carries `type` and ids such as `trip_id` or `complaint_id`.
+- Tokens live in `device_tokens`, one per phone, tied to the login that registered them: logout, an expired login or a deactivated account removes them.
+- Sending runs on the queue (`SendExpoPushNotifications`, batches of 100, 3 tries). A token Expo reports as `DeviceNotRegistered` is deleted. Push receipts are not checked yet.
+- `PUSH_ENABLED=false` stops all pushes; `EXPO_ACCESS_TOKEN` is needed only with enhanced push security.
 
 ---
 
@@ -579,13 +586,13 @@ Implementation:
 | Phase | Work | Output |
 |---|---|---|
 | 0. Decisions | Confirm role list, first audience (drivers), Android-only, hosting URL, store accounts | Signed-off scope |
-| 1. Backend auth | Install Sanctum, `routes/api.php`, login/me/logout, device registration, rate limit, tests | Token login works from Postman |
-| 2. Backend trips | Trip list/detail, start/complete, check-in/out/no-show with idempotency, tests | API complete for drivers |
+| 1. Backend auth | **Done:** Sanctum, `routes/api.php`, login/me/logout, rate limit, device registration, tests | Token login works from Postman |
+| 2. Backend trips | **Done (2026-12-20).** Trip list (`scope=today\|upcoming\|history`), detail with `actions`, start/complete, check-in/out/no-show with idempotency, trip vehicle position, tests | API complete for drivers |
 | 3. Mobile skeleton | Expo project, login, secure storage, API client, role-based tabs | Installable dev build |
 | 4. Driver screens | Today's trips, trip detail, check-in/out queue, start/complete, history | Driver flow works end-to-end |
 | 5. Employee screens | My trips, detail, history, own check-in/out, attendance card, trip request | Employee flow |
-| 6. Approvals | Pending list, approve/reject | Approver flow |
-| 7. Push | Token registration, notifications from `TripNotifier` | Push working on test devices |
+| 6. Approvals | **Backend done (2026-12-20):** pending list, approve/reject, `can_approve` / `can_reject` flags. Still to do: the app screens | Approver flow |
+| 7. Push | **Backend done (2026-12-20):** token registration, Expo channel on every notification, inbox endpoints. Still to do: the app side (`expo-notifications`) | Push working on test devices |
 | T0. Vendor integration (NITS) | **Done.** Client, per-zone accounts, `tracker_device_number`, poll every minute, mapping into `vehicle_locations`, masked logging. Rate limits still to confirm (§4A.13) | Live positions for vehicles with a tracker |
 | T1. Tracking backend | **Done for vendor points.** `vehicle_locations`, `vehicles.last_*`, ingest rules, permissions in seeder. The phone ingest endpoint belongs to T3 | Points stored and deduplicated |
 | T2. Web live map | **Done.** `/vehicles-tracking` with trails, search and filters (§4A.10) | Managers see live vehicles on the web |
@@ -655,7 +662,7 @@ Rough effort for one developer with Laravel and React experience: phases 1–2 a
 - [x] Trip state rules moved out of `TripStateController` into `TripStateService` (2026-12-20)
 - [x] Passenger attendance rules moved out of `TripPassengerController` into `PassengerAttendanceService` (2026-12-20)
 - [x] Trip vehicle location moved out of `TripVehicleLocationController` into `TripVehicleLocationService` (2026-12-20)
-- [ ] Sanctum added in a branch, tests passing
+- [x] Sanctum added, login/me/logout with tests (2026-12-20)
 - [ ] Production API host and TLS confirmed
 - [ ] Play Console account created
 - [ ] Privacy policy drafted

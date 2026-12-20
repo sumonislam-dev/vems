@@ -25,7 +25,12 @@ class TripDayAttendance
 
     public static function countsAttendance(Trip $trip): bool
     {
-        return in_array(strtolower((string) $trip->trip_type), self::ATTENDANCE_TRIP_TYPES, true);
+        return self::countsTripType($trip->trip_type);
+    }
+
+    public static function countsTripType(?string $tripType): bool
+    {
+        return in_array(strtolower((string) $tripType), self::ATTENDANCE_TRIP_TYPES, true);
     }
 
     public static function boarded(TripPassenger $passenger, CarbonInterface|string|null $at, ?int $actorId = null, ?int $eventId = null): void

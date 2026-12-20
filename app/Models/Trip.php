@@ -295,6 +295,27 @@ class Trip extends Model
         });
     }
 
+    /**
+     * Pending trips $user may approve or reject: every one with approve-trips
+     * or reject-trips, otherwise those of the departments they head (with
+     * approve-department-trips), otherwise none. Same rule as
+     * User::canApproveTrip() / canRejectTrip().
+     */
+    public function scopeAwaitingDecisionBy($query, User $user)
+    {
+        $query->where('status', TripStatus::Pending->value);
+
+        if ($user->can('approve-trips') || $user->can('reject-trips')) {
+            return $query;
+        }
+
+        if ($user->can('approve-department-trips')) {
+            return $query->whereIn('department_id', $user->headedDepartments()->select('id'));
+        }
+
+        return $query->whereRaw('1 = 0');
+    }
+
     public function scopePending($query)
     {
         return $query->where('status', TripStatus::Pending->value);

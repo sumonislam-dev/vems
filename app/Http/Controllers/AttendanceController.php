@@ -2,21 +2,18 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\TripStatus;
+use App\Exceptions\AttendanceActionException;
 use App\Exports\AttendanceReportExport;
-use App\Jobs\ResolveAttendanceEventLocation;
 use App\Models\AttendanceEvent;
 use App\Models\AttendanceRecord;
 use App\Models\Factory;
-use App\Models\TripPassenger;
 use App\Models\User;
-use App\Services\LocationResolver;
+use App\Services\AttendanceService;
 use App\Services\TodayTripRows;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
-use Illuminate\Support\Facades\Date;
 use Inertia\Inertia;
 use Maatwebsite\Excel\Facades\Excel;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -33,29 +30,22 @@ class AttendanceController extends Controller implements HasMiddleware
         ];
     }
 
+    public function __construct(private AttendanceService $attendance) {}
+
     /**
      * §11.2: the authenticated user's own today status + event trail.
      */
     public function index(Request $request)
     {
         $user = $request->user();
-        $record = $this->todaysRecord($user, createIfMissing: false);
+        $record = $this->attendance->todaysRecord($user);
         $record?->load(['events' => fn ($q) => $q->orderBy('event_time')]);
-
-        $history = AttendanceRecord::where('user_id', $user->id)
-            ->with([
-                'events' => fn ($q) => $q->orderByDesc('event_time'),
-                'tripPassengerEvent.trip:id,trip_number',
-            ])
-            ->orderByDesc('work_date')
-            ->limit(30)
-            ->get();
 
         return Inertia::render('attendance/index', [
             'attendanceMode' => $user->attendanceMode(),
             'today' => $record ? $this->presentRecord($record) : null,
             'trips' => TodayTripRows::for($user),
-            'history' => $history->map(fn (AttendanceRecord $r) => $this->presentRecord($r)),
+            'history' => $this->attendance->history($user)->map(fn (AttendanceRecord $r) => $this->presentRecord($r)),
             'factories' => Factory::select('id', 'name')->orderBy('name')->get(),
         ]);
     }
@@ -71,105 +61,31 @@ class AttendanceController extends Controller implements HasMiddleware
     }
 
     /**
-     * §3.1: one Check Out action, mirroring checkIn()'s fan-out against the
-     * pending/boarded drop-off. §4.2.1: factory/location captured here.
+     * Close the day. The rules (including checking the user out of trips
+     * still running) live in AttendanceService::checkOut().
      */
     public function checkOut(Request $request)
     {
-        $user = $request->user();
-        $validated = $request->validate([
-            'latitude' => 'required|numeric|between:-90,90',
-            'longitude' => 'required|numeric|between:-180,180',
-            'gps_accuracy_meters' => 'nullable|numeric|min:0',
-            'device_id' => 'nullable|string|max:255',
-            'idempotency_key' => 'nullable|string|max:255',
-            'factory_id' => 'nullable|exists:factories,id',
-            'location_name' => 'nullable|string|max:255',
-        ]);
-
-        $record = $this->todaysRecord($user, createIfMissing: false);
-
-        if (! $record || ! in_array($record->status, ['checked_in', 'on_break'], true)) {
-            return back()->with('error', 'You must be checked in before checking out.');
-        }
-
-        $tripEvent = $this->resolveTripFanOut($user, $validated, 'check_out');
-
-        try {
-            $event = $record->checkOut(array_merge($validated, [
-                'ip_address' => $request->ip(),
-                'source' => 'self_service',
-                'actor_user_id' => $user->id,
-                'related_trip_passenger_event_id' => $tripEvent?->id,
-            ]));
-        } catch (\RuntimeException $e) {
-            return back()->with('error', $e->getMessage());
-        }
-
-        $this->attachResolvedLocation($event);
-        $this->flagIfOutsideGeofence($record, $event);
-
-        return back()->with('success', 'Checked out successfully.');
+        return $this->attempt(
+            fn () => $this->attendance->checkOut($request->user(), $request->all(), $this->context($request)),
+            'Checked out successfully.',
+        );
     }
 
     public function breakStart(Request $request)
     {
-        $user = $request->user();
-        $validated = $request->validate([
-            'latitude' => 'required|numeric|between:-90,90',
-            'longitude' => 'required|numeric|between:-180,180',
-            'idempotency_key' => 'nullable|string|max:255',
-        ]);
-
-        $record = $this->todaysRecord($user, createIfMissing: false);
-
-        if (! $record) {
-            return back()->with('error', 'You must be checked in before starting a break.');
-        }
-
-        try {
-            $event = $record->startBreak(array_merge($validated, [
-                'ip_address' => $request->ip(),
-                'source' => 'self_service',
-                'actor_user_id' => $user->id,
-            ]));
-        } catch (\RuntimeException $e) {
-            return back()->with('error', $e->getMessage());
-        }
-
-        $this->attachResolvedLocation($event);
-
-        return back()->with('success', 'Break started.');
+        return $this->attempt(
+            fn () => $this->attendance->startBreak($request->user(), $request->all(), $this->context($request)),
+            'Break started.',
+        );
     }
 
     public function breakEnd(Request $request)
     {
-        $user = $request->user();
-        $validated = $request->validate([
-            'latitude' => 'required|numeric|between:-90,90',
-            'longitude' => 'required|numeric|between:-180,180',
-            'idempotency_key' => 'nullable|string|max:255',
-        ]);
-
-        $record = $this->todaysRecord($user, createIfMissing: false);
-
-        if (! $record) {
-            return back()->with('error', 'You must be checked in before ending a break.');
-        }
-
-        try {
-            $event = $record->endBreak(array_merge($validated, [
-                'ip_address' => $request->ip(),
-                'source' => 'self_service',
-                'actor_user_id' => $user->id,
-            ]));
-        } catch (\RuntimeException $e) {
-            return back()->with('error', $e->getMessage());
-        }
-
-        $this->attachResolvedLocation($event);
-
-        return back()->with('success', 'Break ended.');
+        return $this->attempt(
+            fn () => $this->attendance->endBreak($request->user(), $request->all(), $this->context($request)),
+            'Break ended.',
+        );
     }
 
     /**
@@ -306,68 +222,6 @@ class AttendanceController extends Controller implements HasMiddleware
         return $pdf->download("attendance-report-{$timestamp}.pdf");
     }
 
-    /**
-     * Fill in factory_id/location_name when neither was already captured —
-     * never overrides a manually chosen checkout factory. Only the free,
-     * local match runs inline; an unmatched point is resolved by Nominatim
-     * on the queue instead, so this never slows down the check-in/break
-     * action itself.
-     */
-    protected function attachResolvedLocation(?AttendanceEvent $event): void
-    {
-        if (! $event || $event->factory_id || $event->location_name) {
-            return;
-        }
-
-        if ($event->latitude === null || $event->longitude === null) {
-            return;
-        }
-
-        $match = app(LocationResolver::class)->matchKnown((float) $event->latitude, (float) $event->longitude);
-
-        if ($match['factory_id'] || $match['location_name']) {
-            $event->update([
-                'location_name' => $match['location_name'],
-                'factory_id' => $match['factory_id'],
-            ]);
-        } else {
-            ResolveAttendanceEventLocation::dispatch($event->id);
-        }
-    }
-
-    /**
-     * A check-in or check-out far from every known factory/stop gets
-     * flagged for HR review rather than blocked — GPS drift and a
-     * legitimate off-site event both look identical from distance alone.
-     * Never second-guesses a checkout where the user (or matchKnown())
-     * already resolved a factory — only an event with nothing but raw
-     * GPS behind it gets checked.
-     */
-    protected function flagIfOutsideGeofence(AttendanceRecord $record, ?AttendanceEvent $event): void
-    {
-        if (! $event || $event->factory_id || $event->latitude === null || $event->longitude === null) {
-            return;
-        }
-
-        $distance = app(LocationResolver::class)->matchKnown((float) $event->latitude, (float) $event->longitude)['distance_meters'];
-        $radius = config('attendance.geofence_radius_meters', 300);
-
-        if ($distance === null || $distance <= $radius) {
-            return;
-        }
-
-        $record->update(['has_anomaly' => true]);
-        $event->update([
-            'metadata' => array_merge($event->metadata ?? [], [
-                'geofence_flag' => true,
-                'distance_meters' => $distance,
-            ]),
-        ]);
-    }
-
-    /**
-     * §8: HR correction — void the disputed event, submit a replacement.
-     */
     public function correctEvent(Request $request, AttendanceEvent $event)
     {
         $validated = $request->validate([
@@ -386,81 +240,22 @@ class AttendanceController extends Controller implements HasMiddleware
         return back()->with('success', 'Attendance event corrected successfully.');
     }
 
-    /**
-     * Looked up with whereDate() rather than an exact where() match: the
-     * 'date' cast on AttendanceRecord::work_date stores a full datetime
-     * string internally, so an exact-string match against toDateString()
-     * would never find the row it just created.
-     */
-    protected function todaysRecord(User $user, bool $createIfMissing): ?AttendanceRecord
+    /** Where the request came from, for the attendance event */
+    private function context(Request $request): array
     {
-        $today = Date::today()->toDateString();
-
-        $record = AttendanceRecord::where('user_id', $user->id)
-            ->whereDate('work_date', $today)
-            ->first();
-
-        if (! $record && $createIfMissing) {
-            $record = AttendanceRecord::create([
-                'user_id' => $user->id,
-                'work_date' => $today,
-                'status' => 'checked_out',
-            ]);
-        }
-
-        return $record;
+        return ['ip_address' => $request->ip()];
     }
 
-    /**
-     * §3.1: decide whether Check In/Check Out should also write to the trip
-     * system. Three outcomes: create-both (pending trip action), link-only
-     * (someone else already recorded it), or null (no trip today).
-     */
-    protected function resolveTripFanOut(User $user, array $gpsAttributes, string $direction)
+    /** Run an attendance action and flash its result; a refused action flashes the reason */
+    private function attempt(callable $action, string $success)
     {
-        $statuses = $direction === 'check_in'
-            ? ['pending', 'no_show', 'boarded']
-            : ['boarded', 'completed'];
-
-        // One day check-in/out covers every trip running right now, not just one
-        $tripPassengers = TripPassenger::where('user_id', $user->id)
-            ->whereIn('status', $statuses)
-            ->whereHas('trip', fn ($q) => $q->where('status', TripStatus::InProgress->value))
-            ->orderBy('id')
-            ->get();
-
-        $pendingStatuses = $direction === 'check_in' ? ['pending', 'no_show'] : ['boarded'];
-        $firstEvent = null;
-
-        foreach ($tripPassengers as $tripPassenger) {
-            if (in_array($tripPassenger->status, $pendingStatuses, true)) {
-                $eventAttributes = [
-                    'latitude' => $gpsAttributes['latitude'] ?? null,
-                    'longitude' => $gpsAttributes['longitude'] ?? null,
-                    'gps_accuracy_meters' => $gpsAttributes['gps_accuracy_meters'] ?? null,
-                    'device_id' => $gpsAttributes['device_id'] ?? null,
-                    'source' => 'attendance_self_service',
-                    'actor_user_id' => $user->id,
-                ];
-
-                // The office check-in/out is already recording the day, so don't let the trip sync record it again
-                $event = $direction === 'check_in'
-                    ? $tripPassenger->markAsBoarded($eventAttributes, openDay: false)
-                    : $tripPassenger->markAsDropped($eventAttributes, closeDay: false);
-            } else {
-                // Already recorded by someone else (e.g. a driver) — link-only, no duplicate write.
-                $event = $tripPassenger->passengerEvents()
-                    ->where('is_valid', true)
-                    ->where('event_type', $direction)
-                    ->latest('event_time')
-                    ->latest('id')
-                    ->first();
-            }
-
-            $firstEvent ??= $event;
+        try {
+            $action();
+        } catch (AttendanceActionException $e) {
+            return back()->with('error', $e->getMessage());
         }
 
-        return $firstEvent;
+        return back()->with('success', $success);
     }
 
     protected function presentRecord(AttendanceRecord $record): array

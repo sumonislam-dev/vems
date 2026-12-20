@@ -12,6 +12,8 @@ Schedule::command('vems:trips-needing-attention')->dailyAt('07:30')->timezone(co
 Schedule::command('vems:poll-vehicle-locations')->everyMinute()->withoutOverlapping();
 
 // Backups (spatie/laravel-backup): database + uploaded files, old copies pruned
+// Mobile app tokens past their expiry (config/sanctum.php)
+Schedule::command('sanctum:prune-expired --hours=24')->dailyAt('02:30')->timezone(config('app.local_timezone'));
 Schedule::command('backup:clean')->dailyAt('01:00')->timezone(config('app.local_timezone'));
 Schedule::command('backup:run')->dailyAt('01:30')->timezone(config('app.local_timezone'));
 Schedule::command('backup:monitor')->dailyAt('03:00')->timezone(config('app.local_timezone'));
