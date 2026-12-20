@@ -1,0 +1,60 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { DarkTheme, DefaultTheme, SplashScreen, Stack, ThemeProvider } from 'expo-router';
+import { useEffect } from 'react';
+import { useColorScheme } from 'react-native';
+
+import { queryClient } from '@/api/query-client';
+import { useAuth } from '@/auth/store';
+import { OfflineScreen } from '@/components/offline-screen';
+
+SplashScreen.preventAutoHideAsync();
+
+export default function RootLayout() {
+  const colorScheme = useColorScheme();
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+        <RootNavigator />
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
+}
+
+/**
+ * The login gate: the tabs exist only while signed in, the sign-in screen
+ * only while signed out (Expo Router protected routes).
+ */
+function RootNavigator() {
+  const status = useAuth((state) => state.status);
+  const restore = useAuth((state) => state.restore);
+
+  useEffect(() => {
+    void restore();
+  }, [restore]);
+
+  useEffect(() => {
+    if (status !== 'loading') {
+      SplashScreen.hide();
+    }
+  }, [status]);
+
+  if (status === 'loading') {
+    return null;
+  }
+
+  if (status === 'offline') {
+    return <OfflineScreen />;
+  }
+
+  return (
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Protected guard={status === 'signedIn'}>
+        <Stack.Screen name="(tabs)" />
+      </Stack.Protected>
+      <Stack.Protected guard={status === 'signedOut'}>
+        <Stack.Screen name="sign-in" />
+      </Stack.Protected>
+    </Stack>
+  );
+}

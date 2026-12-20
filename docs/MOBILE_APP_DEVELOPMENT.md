@@ -1,6 +1,6 @@
 # VEMS Mobile App: Development Guide
 
-Status: **API built.** Sanctum login, logout and me (§6.1–6.3), the driver trip endpoints (list, detail, start, complete, passenger check-in/out/no-show, vehicle position), the employee attendance endpoints (today, breaks, day check-out, history), trip requests (form options, passenger search, request), complaints (options, file, list, detail), device registration with push notifications, the notifications inbox, and approvals for department heads and transport managers are built. No mobile app code yet (2026-12-20).
+Status: **API built.** Sanctum login, logout and me (§6.1–6.3), the driver trip endpoints (list, detail, start, complete, passenger check-in/out/no-show, vehicle position), the employee attendance endpoints (today, breaks, day check-out, history), trip requests (form options, passenger search, request), complaints (options, file, list, detail), device registration with push notifications, the notifications inbox, and approvals for department heads and transport managers are built. **Mobile app started** (Expo SDK 58, `mobile/`): login, staying logged in, permission-based tabs, today's/upcoming/past trip lists and profile (2026-12-20).
 
 This guide explains **how to build** the app: tools, setup, folder layout, and the order of work. **What** the app does (scope, endpoints, business rules, open questions) is in [MOBILE_APP_PLAN.md](MOBILE_APP_PLAN.md). Read the plan first. If the two documents disagree, fix the plan, because it is the source of truth for scope.
 
@@ -42,11 +42,11 @@ The plan was brought up to date with the code on 2026-12-20 (tracking built, att
 | Framework | **Expo** (latest stable SDK) + React Native + TypeScript | Same language as the web app. Expo handles builds, updates and push. |
 | Navigation | **Expo Router** | File-based routes, similar to `resources/js/pages/`. |
 | Server data | **TanStack Query** | Caching, loading and error states, refetch on focus, retries. |
-| HTTP | **axios** (or `fetch` wrapper) | One client with base URL, token header and 401 handling. |
+| HTTP | **`fetch` wrapper** (`src/api/client.ts`) | One client with base URL, token header, timeout and 401 handling. No axios needed. |
 | Token storage | **expo-secure-store** | Encrypted storage. Never put the token in AsyncStorage. |
 | Small app state | **Zustand** | Logged-in user and permissions. Don't add Redux. |
 | Forms | **react-hook-form** + **zod** | Trip request and complaint forms. |
-| Styling | **NativeWind** | Tailwind classes, the same as the web app. |
+| Styling | **React Native `StyleSheet`** + the template's light/dark theme (`src/constants/theme.ts`) | Expo's SDK 58 docs no longer give a native NativeWind setup (their Tailwind guide is web-only), so the app keeps plain styles. Revisit if NativeWind support for the SDK is confirmed. |
 | Maps | **react-native-maps** | Vehicle position on the trip. |
 | Push | **expo-notifications** | Expo Push service (sends to FCM on Android, APNs on iOS). |
 | Offline retry queue | **AsyncStorage** (or expo-sqlite later) | Queued check-in/out when there is no signal. |
@@ -211,32 +211,37 @@ One Pest file per controller in `tests/Feature/Api/V1/`. For each endpoint, cove
 
 ### 7.1 Create the project
 
+**Done (2026-12-20)** with Expo SDK 58:
+
 ```bash
 npx create-expo-app@latest mobile --template default
 cd mobile
-npx expo install expo-secure-store expo-notifications expo-device expo-application react-native-maps @react-native-async-storage/async-storage
-npm install @tanstack/react-query axios zustand react-hook-form zod
+npx expo install expo-secure-store expo-application @tanstack/react-query zustand
 ```
 
-Set up NativeWind by following its Expo install guide.
+The template's demo screens and images were removed. Add the rest when their screens are built, always with `npx expo install` so versions match the SDK: `expo-notifications` (push, needs a development build), `react-native-maps`, `@react-native-async-storage/async-storage` (retry queue), `react-hook-form` and `zod` (forms).
+
+Checks: `npm run typecheck`, `npm run lint`, `npx expo-doctor`. Running it: `mobile/README.md`.
 
 ### 7.2 Folder layout
 
+SDK 58 keeps the routes in `src/app/`. Built so far: `_layout.tsx`, `sign-in.tsx`, `(tabs)/_layout.tsx`, `(tabs)/index.tsx`, `(tabs)/trips.tsx`, `(tabs)/profile.tsx`.
+
 ```
 mobile/
-  app/                          # Expo Router screens
-    _layout.tsx                 # providers: QueryClient, auth gate
-    (auth)/login.tsx
-    (tabs)/_layout.tsx          # tabs shown by permission
-    (tabs)/home.tsx             # today: attendance card (employee) / today's trips (driver)
-    (tabs)/trips.tsx
+  src/app/                      # Expo Router screens
+    _layout.tsx                 # providers: QueryClient; login gate with Stack.Protected
+    sign-in.tsx
+    (tabs)/_layout.tsx          # NativeTabs, shown by permission (Android: at most 5)
+    (tabs)/index.tsx            # Home: today (attendance card for employees, today's trips)
+    (tabs)/trips.tsx            # upcoming / history
     (tabs)/complaints.tsx
     (tabs)/notifications.tsx
     (tabs)/profile.tsx
     trips/[id].tsx              # trip detail, passengers, map
     trips/new.tsx               # trip request (employee)
   src/
-    api/client.ts               # axios instance: base URL, Bearer token, X-App-Version, 401 → logout
+    api/client.ts               # fetch wrapper: base URL, Bearer token, X-App-Version, 401 → logout
     api/endpoints/*.ts          # one file per resource: trips.ts, attendance.ts, ...
     api/types.ts                # hand-written, mirrors the API Resources
     auth/store.ts               # Zustand: user, roles, permissions
@@ -326,7 +331,8 @@ Native changes (new native packages, permissions, app icon) need a new store bui
 - [x] Complaint endpoints (options, file, list, detail) with tests
 - [x] Push: `device_tokens`, Expo channel on the notifications, inbox endpoints
 - [x] Approval endpoints (pending list, approve, reject) with tests
-- [ ] Expo app: login, permission-based tabs, all screens in §7.4
+- [x] Expo app created (`mobile/`): login, secure token, permission-based tabs, trip lists, profile
+- [ ] Expo app: the remaining screens in §7.4
 - [ ] Retry queue tested in airplane mode
 - [ ] Preview APK tested by pilot drivers
 - [ ] Production build on Google Play
