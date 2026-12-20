@@ -167,7 +167,7 @@ class DriverController extends Controller implements HasMiddleware
                 'department' => $user->department,
                 'zone' => $user->zone,
                 'access_zones' => $user->accessZones,
-                'has_all_zones' => $user->can('view-all-zones'),
+                'has_all_zones' => $user->hasAllZonesSetting(),
                 'blood_group' => $user->blood_group,
                 'area' => $user->area,
                 'phone' => $user->personal_phone ?? $user->official_phone,
@@ -504,7 +504,7 @@ class DriverController extends Controller implements HasMiddleware
 
         return Inertia::render('drivers/show', [
             'user' => $driver,
-            'hasAllZoneAccess' => $driver->can('view-all-zones'),
+            'hasAllZoneAccess' => $driver->hasAllZonesSetting(),
             'driverStats' => $driverStats,
             'recentTrips' => $driver->driverTrips,
             'vehicleAssignments' => $vehicleAssignments,
@@ -550,7 +550,7 @@ class DriverController extends Controller implements HasMiddleware
             'departments' => $departments,
             'zones' => $zones,
             'currentZoneIds' => $currentZoneIds,
-            'hasAllZoneAccess' => $driver->can('view-all-zones'),
+            'hasAllZoneAccess' => $driver->hasAllZonesSetting(),
             'vendors' => $vendors,
             'roles' => $roles,
             'userRoles' => $userRoles,

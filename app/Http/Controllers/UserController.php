@@ -150,7 +150,7 @@ class UserController extends Controller implements HasMiddleware
                 'department' => $user->department,
                 'zone' => $user->zone,
                 'access_zones' => $user->accessZones,
-                'has_all_zones' => $user->can('view-all-zones'),
+                'has_all_zones' => $user->hasAllZonesSetting(),
                 'blood_group' => $user->blood_group,
                 'phone' => $user->personal_phone ?? $user->official_phone,
                 'roles' => $user->roles,
@@ -300,7 +300,7 @@ class UserController extends Controller implements HasMiddleware
 
         return Inertia::render('users/show', [
             'user' => $user,
-            'hasAllZoneAccess' => $user->can('view-all-zones'),
+            'hasAllZoneAccess' => $user->hasAllZonesSetting(),
         ]);
     }
 
@@ -356,7 +356,7 @@ class UserController extends Controller implements HasMiddleware
             'departments' => $departments,
             'zones' => $zones,
             'currentZoneIds' => $currentZoneIds,
-            'hasAllZoneAccess' => $user->can('view-all-zones'),
+            'hasAllZoneAccess' => $user->hasAllZonesSetting(),
             'vendors' => $vendors,
             'roles' => $roles,
             'userRoles' => $userRoles,

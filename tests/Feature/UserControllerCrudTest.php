@@ -131,6 +131,39 @@ it('shows every zone of a user with several zones on the index and show pages', 
         );
 });
 
+it('shows an admin\'s saved zones in the edit form, and All Zones when none are saved', function () {
+    seedUserCrudPermissions();
+    $actor = makeUserCrudActor(['edit-users']);
+    $allZones = Permission::firstOrCreate(['name' => 'view-all-zones', 'guard_name' => 'web']);
+    Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web'])->givePermissionTo($allZones);
+    $dhaka = Zone::create(['name' => 'Dhaka', 'code' => 'DHK', 'is_active' => true]);
+    $ctg = Zone::create(['name' => 'Chattogram', 'code' => 'CTG', 'is_active' => true]);
+
+    $zonedAdmin = makeUserCrudTarget();
+    $zonedAdmin->assignRole('admin');
+    Zone::applyAccess($zonedAdmin, 'specific', [$dhaka->id, $ctg->id]);
+
+    $this->actingAs($actor)->get("/users/{$zonedAdmin->id}/edit")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('hasAllZoneAccess', false)
+            ->where('currentZoneIds', fn ($ids) => collect($ids)->sort()->values()->all() === collect([$dhaka->id, $ctg->id])->sort()->values()->all())
+        );
+
+    $plainAdmin = makeUserCrudTarget();
+    $plainAdmin->assignRole('admin');
+
+    $this->actingAs($actor)->get("/users/{$plainAdmin->id}/edit")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page->where('hasAllZoneAccess', true));
+
+    // Choosing All Zones explicitly still reads as All Zones afterwards
+    Zone::applyAccess($zonedAdmin, 'all');
+
+    $this->actingAs($actor)->get("/users/{$zonedAdmin->fresh()->id}/edit")
+        ->assertInertia(fn ($page) => $page->where('hasAllZoneAccess', true));
+});
+
 // --- store --------------------------------------------------------------
 
 it('creates a user with the submitted role when authorized', function () {
