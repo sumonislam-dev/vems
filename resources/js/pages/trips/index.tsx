@@ -1,6 +1,8 @@
 import { ServerSideDataTable } from '@/base-components/base-data-table';
 import { PageHeader } from '@/base-components/page-header';
 import { confirmAction } from '@/components/confirm-dialog';
+import { ImportFileDialog } from '@/components/import-file-dialog';
+import { ImportReportDialog } from '@/components/import-report-dialog';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -32,6 +34,7 @@ import {
     Play,
     Plus,
     TrendingUp,
+    Upload,
     User,
     XCircle,
 } from 'lucide-react';
@@ -150,6 +153,7 @@ export default function TripsIndex({ trips, stats, filterOptions, queryParams }:
     const canCheckOutTrips = can('check-out-trips');
 
     const [actionDialog, setActionDialog] = useState<{ type: TripActionType; trip: Trip } | null>(null);
+    const [importOpen, setImportOpen] = useState(false);
 
     const {
         data: rejectData,
@@ -653,6 +657,13 @@ export default function TripsIndex({ trips, stats, filterOptions, queryParams }:
                     description="Manage and track all vehicle trips"
                     actions={[
                         {
+                            label: 'Import Trips',
+                            variant: 'outline',
+                            icon: <Upload className="h-4 w-4" />,
+                            onClick: () => setImportOpen(true),
+                            permission: 'import-trips',
+                        },
+                        {
                             label: 'Create Trip',
                             icon: <Plus className="h-4 w-4" />,
                             href: route('trips.create'),
@@ -692,6 +703,16 @@ export default function TripsIndex({ trips, stats, filterOptions, queryParams }:
                     showSerialColumn
                 />
             </div>
+
+            <ImportFileDialog
+                open={importOpen}
+                onClose={() => setImportOpen(false)}
+                title="Import Trips"
+                description="Fill in the Trips sheet of the template, one row per trip. Date, start and end time, trip type and priority are required; the template lists the valid codes and has example rows. Every trip is saved as Pending, and rows with mistakes are skipped and listed."
+                importUrl={route('trips.import')}
+                templateUrl={route('trips.import-template')}
+            />
+            <ImportReportDialog />
 
             <Dialog open={bulkApproveOpen} onOpenChange={(open) => !open && setBulkApproveOpen(false)}>
                 <DialogContent className="sm:max-w-md">

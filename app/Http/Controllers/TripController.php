@@ -18,6 +18,7 @@ use App\Models\UserGroup;
 use App\Models\Vehicle;
 use App\Models\VehicleRoute;
 use App\Models\Zone;
+use App\Services\TripCreator;
 use App\Services\TripNotifier;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -42,84 +43,8 @@ class TripController extends Controller implements HasMiddleware
         ];
     }
 
-    /**
-     * Refuse to book a vehicle onto two overlapping trips the same day.
-     * "Overlap" = same vehicle, same date, not cancelled/rejected, and the
-     * scheduled time windows intersect. $excludeTripId lets an update ignore
-     * the trip's own existing row.
-     *
-     * @throws ValidationException
-     */
-    private function assertVehicleAvailable(int $vehicleId, string $date, string $startTime, string $endTime, ?int $excludeTripId = null): void
-    {
-        $conflict = Trip::where('vehicle_id', $vehicleId)
-            ->where('scheduled_date', $date)
-            ->whereNotIn('status', TripStatus::valuesOf(TripStatus::Cancelled, TripStatus::Rejected))
-            ->when($excludeTripId, fn ($q) => $q->where('id', '!=', $excludeTripId))
-            ->where('scheduled_start_time', '<', $endTime)
-            ->where('scheduled_end_time', '>', $startTime)
-            ->exists();
-
-        if ($conflict) {
-            throw ValidationException::withMessages([
-                'vehicle_id' => "This vehicle is already booked on an overlapping trip on {$date}.",
-            ]);
-        }
-    }
-
-    /**
-     * The vehicle a new trip request may carry: only people who assign
-     * vehicles (Logistics) pick one up front; anyone else's request is saved
-     * without a vehicle for Logistics to assign after approval.
-     */
-    private function requestedVehicle(array $validated): ?int
-    {
-        return auth()->user()->can('assign-vehicles') && ! empty($validated['vehicle_id'])
-            ? (int) $validated['vehicle_id']
-            : null;
-    }
-
-    /**
-     * Trip types that ferry more people than the vehicle's named seats
-     * (e.g. a pick-up/drop-off run covering a whole shift) are exempt from
-     * the seat-capacity check below.
-     */
-    private const CAPACITY_EXEMPT_TRIP_TYPES = ['pick-up', 'drop-off'];
-
-    /**
-     * Refuse to seat more riders than the vehicle has capacity for. Riders
-     * are named passengers plus department headcount slots — both occupy
-     * real seats on the vehicle, just entered two different ways. Vehicles
-     * with no capacity on file are left unchecked.
-     *
-     * @throws ValidationException
-     */
-    private function assertVehicleCapacity(int $vehicleId, int $passengerCount, ?string $tripType = null, int $departmentHeadcount = 0): void
-    {
-        $riderCount = $passengerCount + $departmentHeadcount;
-
-        if ($riderCount === 0) {
-            return;
-        }
-
-        if (in_array($tripType, self::CAPACITY_EXEMPT_TRIP_TYPES, true)) {
-            return;
-        }
-
-        $capacity = Vehicle::whereKey($vehicleId)->value('capacity');
-
-        if ($capacity !== null && $riderCount > $capacity) {
-            throw ValidationException::withMessages([
-                'passengers' => "This vehicle seats {$capacity}, but {$riderCount} riders were selected ({$passengerCount} passengers, {$departmentHeadcount} department headcount).",
-            ]);
-        }
-    }
-
-    /** Sum of department_slots counts submitted on the request, if any. */
-    private function departmentHeadcount(array $validated): int
-    {
-        return array_sum(array_column($validated['department_slots'] ?? [], 'count'));
-    }
+    /** Creation and the shared vehicle rules (overlap, capacity) */
+    public function __construct(private TripCreator $tripCreator) {}
 
     /**
      * Refuse to drop a passenger who already has check-in/out history.
@@ -481,73 +406,18 @@ class TripController extends Controller implements HasMiddleware
      */
     public function store(StoreTripRequest $request, TripNotifier $notifier)
     {
-        $validated = $request->validated();
-        // schedule_type has no form field of its own; every trip_type value
-        // is also a valid schedule_type, so mirror it there for the reports
-        // and dashboard widgets that group by schedule_type.
-        $validated['schedule_type'] = $validated['trip_type'];
-
-        $validated['vehicle_id'] = $this->requestedVehicle($validated);
-        if ($validated['vehicle_id']) {
-            $this->assertVehicleAvailable(
-                $validated['vehicle_id'],
-                $validated['scheduled_date'],
-                $validated['scheduled_start_time'],
-                $validated['scheduled_end_time']
-            );
-            $this->assertVehicleCapacity(
-                $validated['vehicle_id'],
-                count($validated['passengers'] ?? []),
-                $validated['trip_type'] ?? null,
-                $this->departmentHeadcount($validated)
-            );
-        }
-
-        DB::beginTransaction();
         try {
-            // Create trip
-            $tripData = collect($validated)
-                ->except(['passengers', 'factory_ids', 'department_slots', 'logistics_ids'])
-                ->merge(['requested_by' => auth()->id(), 'status' => TripStatus::Pending->value])
-                ->toArray();
-
-            $trip = Trip::create($tripData);
-
-            // Add passengers if provided
-            if (! empty($validated['passengers'])) {
-                foreach ($validated['passengers'] as $passenger) {
-                    $trip->passengers()->create($passenger);
-                }
-            }
-
-            // Attach factories
-            if (! empty($validated['factory_ids'])) {
-                $trip->factories()->sync($validated['factory_ids']);
-            }
-
-            // Attach department headcount slots
-            if (! empty($validated['department_slots'])) {
-                $syncData = collect($validated['department_slots'])
-                    ->keyBy('department_id')
-                    ->map(fn ($slot) => ['count' => $slot['count']])
-                    ->toArray();
-                $trip->departments()->sync($syncData);
-            }
-
-            // Attach logistics
-            if (! empty($validated['logistics_ids'])) {
-                $trip->logistics()->sync($validated['logistics_ids']);
-            }
-
-            DB::commit();
+            $trip = $this->tripCreator->create($request->validated(), $request->user());
 
             $notifier->requested($trip);
 
             return redirect()
                 ->route('trips.show', $trip)
                 ->with('success', 'Trip created successfully! Awaiting approval.');
+        } catch (ValidationException $e) {
+            // Vehicle booked or too small: back to the form with the message
+            throw $e;
         } catch (\Exception $e) {
-            DB::rollBack();
             Log::error('Failed to create trip.', ['error' => $e->getMessage(), 'user_id' => auth()->id()]);
 
             return back()
@@ -576,16 +446,16 @@ class TripController extends Controller implements HasMiddleware
             $dates[] = $d->toDateString();
         }
 
-        $validated['vehicle_id'] = $this->requestedVehicle($validated);
+        $validated['vehicle_id'] = $this->tripCreator->requestedVehicle($validated, $request->user());
         if ($validated['vehicle_id']) {
-            $this->assertVehicleCapacity(
+            $this->tripCreator->assertVehicleCapacity(
                 $validated['vehicle_id'],
                 count($validated['passengers'] ?? []),
                 $validated['trip_type'] ?? null,
-                $this->departmentHeadcount($validated)
+                $this->tripCreator->departmentHeadcount($validated)
             );
             foreach ($dates as $date) {
-                $this->assertVehicleAvailable(
+                $this->tripCreator->assertVehicleAvailable(
                     $validated['vehicle_id'],
                     $date,
                     $validated['scheduled_start_time'],
@@ -627,24 +497,7 @@ class TripController extends Controller implements HasMiddleware
                     $firstTrip = $trip;
                 }
 
-                if (! empty($validated['passengers'])) {
-                    foreach ($validated['passengers'] as $passenger) {
-                        $trip->passengers()->create($passenger);
-                    }
-                }
-                if (! empty($validated['factory_ids'])) {
-                    $trip->factories()->sync($validated['factory_ids']);
-                }
-                if (! empty($validated['department_slots'])) {
-                    $syncData = collect($validated['department_slots'])
-                        ->keyBy('department_id')
-                        ->map(fn ($slot) => ['count' => $slot['count']])
-                        ->toArray();
-                    $trip->departments()->sync($syncData);
-                }
-                if (! empty($validated['logistics_ids'])) {
-                    $trip->logistics()->sync($validated['logistics_ids']);
-                }
+                $this->tripCreator->attachRelations($trip, $validated);
             }
 
             DB::commit();
@@ -841,7 +694,7 @@ class TripController extends Controller implements HasMiddleware
         }
 
         if (! empty($validated['vehicle_id'])) {
-            $this->assertVehicleAvailable(
+            $this->tripCreator->assertVehicleAvailable(
                 $validated['vehicle_id'],
                 $validated['scheduled_date'],
                 $validated['scheduled_start_time'],
@@ -852,9 +705,9 @@ class TripController extends Controller implements HasMiddleware
                 ? count($validated['passengers'] ?? [])
                 : $trip->passengers()->count();
             $departmentHeadcount = array_key_exists('department_slots', $validated)
-                ? $this->departmentHeadcount($validated)
+                ? $this->tripCreator->departmentHeadcount($validated)
                 : (int) DB::table('department_trip')->where('trip_id', $trip->id)->sum('count');
-            $this->assertVehicleCapacity(
+            $this->tripCreator->assertVehicleCapacity(
                 $validated['vehicle_id'],
                 $passengerCount,
                 $validated['trip_type'] ?? $trip->trip_type,
@@ -958,14 +811,14 @@ class TripController extends Controller implements HasMiddleware
         ]);
         $validated['reason'] ??= 'initial';
 
-        $this->assertVehicleAvailable(
+        $this->tripCreator->assertVehicleAvailable(
             $validated['vehicle_id'],
             $trip->scheduled_date->toDateString(),
             $trip->scheduled_start_time,
             $trip->scheduled_end_time,
             $trip->id
         );
-        $this->assertVehicleCapacity(
+        $this->tripCreator->assertVehicleCapacity(
             $validated['vehicle_id'],
             $trip->passengers()->count(),
             $trip->trip_type,

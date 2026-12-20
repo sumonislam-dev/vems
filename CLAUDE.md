@@ -96,7 +96,7 @@ Sensitive uploads (NID/licence scans, vehicle and vendor papers) are stored on t
 - `resources/js/base-components/` — higher-level reusable patterns shared across resource pages: `base-data-table.tsx`, `base-form.tsx`, `advanced-form.tsx`, `base-export-button.tsx`, `base-multi-select.tsx`, `page-header.tsx`. Prefer extending/reusing these over hand-rolling a new table/form per resource.
 - `resources/js/types/` — hand-written TS interfaces mirroring backend models (`trip.ts`, `user.ts`, `vehicle.ts`, etc.), not auto-generated from PHP.
 - Path alias `@/*` → `resources/js/*` (see `tsconfig.json` and `vite.config.ts`).
-- Excel import/export uses `maatwebsite/excel` server-side (see `*.export`/`*.import` routes on Users/Departments/Vehicles/Drivers); PDF via `barryvdh/laravel-dompdf`.
+- Excel import/export uses `maatwebsite/excel` server-side (see `*.export`/`*.import` routes on Users/Departments/Vehicles/Drivers); PDF via `barryvdh/laravel-dompdf`. Trips are imported by `TripsImport` (`TripImportController`, permission `import-trips`): each row is saved through `App\Services\TripCreator`, the same service the trip form uses, so new trip-creation rules belong there.
 
 ### Database
 Dev/prod uses MySQL (`DB_DATABASE=vems`); the test suite runs against in-memory SQLite regardless of `.env` (`phpunit.xml` overrides `DB_CONNECTION`/`DB_DATABASE`). Queue/cache default to `database` driver, mail to `log`.

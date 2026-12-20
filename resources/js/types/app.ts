@@ -57,6 +57,33 @@ export interface SharedData {
         error?: string;
         warning?: string;
         info?: string;
+        import_report?: ImportReport | null;
     };
     [key: string]: unknown;
+}
+
+/** One row of an uploaded import file and what happened to it */
+export interface ImportReportRow {
+    /** Row number in the spreadsheet (the header is row 1) */
+    row: number;
+    status: 'imported' | 'skipped';
+    trip_id: number | null;
+    trip_number: string | null;
+    errors: { column: string; message: string }[];
+    notes: string[];
+    /** The import columns as read from the file */
+    values: Record<string, string | null>;
+}
+
+/** Row-by-row result of a file import (TripsImport::report()) */
+export interface ImportReport {
+    title: string;
+    file_name: string;
+    /** Set when an unexpected error ended the import early */
+    stopped: string | null;
+    columns: string[];
+    total_rows: number;
+    imported_count: number;
+    skipped_count: number;
+    rows: ImportReportRow[];
 }

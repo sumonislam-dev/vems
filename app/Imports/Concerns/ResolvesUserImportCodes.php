@@ -7,18 +7,18 @@ use App\Models\User;
 use App\Models\Zone;
 use App\Support\UsernameGenerator;
 use Closure;
-use DateTimeImmutable;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
-use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 
 /**
  * Shared by the user and driver imports: department and zone codes, the
  * zone access a row grants, generated usernames and spreadsheet cell
- * clean-up.
+ * clean-up (ReadsSpreadsheetCells).
  */
 trait ResolvesUserImportCodes
 {
+    use ReadsSpreadsheetCells;
+
     public const ALL_ZONES = 'ALL';
 
     /** @var array<string, int> lowercase department code => id */
@@ -57,23 +57,6 @@ trait ResolvesUserImportCodes
             ->all();
     }
 
-    /**
-     * Cells come back as numbers for numeric-looking values (phone numbers,
-     * employee ids) and missing columns are absent; make every expected
-     * column a trimmed string (or null).
-     *
-     * @param  array<int, string>  $columns
-     */
-    private function trimColumns(array $data, array $columns): array
-    {
-        foreach ($columns as $column) {
-            $value = isset($data[$column]) ? trim((string) $data[$column]) : '';
-            $data[$column] = $value === '' ? null : $value;
-        }
-
-        return $data;
-    }
-
     /** A blank username is generated from the email or name, unique within the file too */
     private function withUsername(array $data): array
     {
@@ -83,31 +66,6 @@ trait ResolvesUserImportCodes
         }
 
         return $data;
-    }
-
-    /**
-     * An Excel date cell (a serial number) or text like 2027-12-31,
-     * 31/12/2027 or 31-12-2027 => "2027-12-31"; anything else is left as
-     * typed so the date rule reports it.
-     */
-    private function toDate(?string $value): ?string
-    {
-        if ($value === null) {
-            return null;
-        }
-
-        if (is_numeric($value)) {
-            return ExcelDate::excelToDateTimeObject((float) $value)->format('Y-m-d');
-        }
-
-        foreach (['Y-m-d', 'd/m/Y', 'd-m-Y', 'd.m.Y'] as $format) {
-            $date = DateTimeImmutable::createFromFormat('!'.$format, $value);
-            if ($date !== false && $date->format($format) === $value) {
-                return $date->format('Y-m-d');
-            }
-        }
-
-        return $value;
     }
 
     private function departmentId(?string $code): ?int

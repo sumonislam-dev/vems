@@ -19,6 +19,7 @@ use App\Http\Controllers\StopController;
 use App\Http\Controllers\TripController;
 use App\Http\Controllers\TripFeedbackController;
 use App\Http\Controllers\TripFeedbackStateController;
+use App\Http\Controllers\TripImportController;
 use App\Http\Controllers\TripPassengerController;
 use App\Http\Controllers\TripStateController;
 use App\Http\Controllers\TripVehicleLocationController;
@@ -150,6 +151,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Trip management routes
     Route::post('/trips/recurring', [TripController::class, 'storeRecurring'])->name('trips.store-recurring');
     Route::get('/trips/passenger-events', [TripController::class, 'passengerEvents'])->name('trips.passenger-events');
+    // Hyphenated like users-import: /trips/import would hit the trips/{trip} route
+    Route::post('/trips-import', [TripImportController::class, 'store'])->name('trips.import');
+    Route::get('/trips-import-template', [TripImportController::class, 'template'])->name('trips.import-template');
     Route::resource('trips', TripController::class);
 
     // Reports routes

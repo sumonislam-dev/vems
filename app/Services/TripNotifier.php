@@ -40,6 +40,61 @@ class TripNotifier
     }
 
     /**
+     * Trips created by one Excel import: each approver (zone approvers and
+     * department heads, as for requested()) gets a single notification
+     * counting the trips waiting for them, not one per row.
+     *
+     * @param  Collection<int, Trip>  $trips
+     */
+    public function imported(Collection $trips): void
+    {
+        if ($trips->count() === 1) {
+            $this->requested($trips->first());
+        }
+        if ($trips->count() <= 1) {
+            return;
+        }
+
+        $trips->each->loadMissing('department.head');
+        $importer = auth()->user()?->name ?? 'Someone';
+
+        /** @var array<string, Collection<int, User>> $approversByZone */
+        $approversByZone = [];
+        /** @var array<int, array{user: User, trips: array<int, Trip>}> $pending */
+        $pending = [];
+
+        foreach ($trips as $trip) {
+            $recipients = $approversByZone[(string) $trip->zone_id] ??= NotificationRecipients::withPermission('approve-trips', $trip->zone_id);
+
+            $head = $trip->department?->head;
+            if ($head && $head->status === 'active' && $head->can('approve-department-trips')) {
+                $recipients = $recipients->concat([$head]);
+            }
+
+            foreach ($recipients->unique('id') as $user) {
+                $pending[$user->id]['user'] = $user;
+                $pending[$user->id]['trips'][] = $trip;
+            }
+        }
+
+        foreach ($pending as $userId => ['user' => $user, 'trips' => $userTrips]) {
+            if ($userId === auth()->id()) {
+                continue;
+            }
+
+            $count = count($userTrips);
+            $message = $count === 1
+                ? "New trip request {$userTrips[0]->trip_number} imported by {$importer} for {$this->date($userTrips[0])}."
+                : "{$count} new trip requests imported by {$importer} await approval.";
+            $url = $count === 1
+                ? route('trips.show', $userTrips[0])
+                : route('trips.index', ['filters' => ['status' => ['pending']]]);
+
+            $user->notify(new AlertNotification('trip_requested', $message, $url));
+        }
+    }
+
+    /**
      * Approved trips without a vehicle: Logistics in each zone must assign
      * one. Several trips in a zone are summed up in one notification.
      *
