@@ -174,6 +174,12 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->belongsTo(Vendor::class);
     }
 
+    /** Phones with the mobile app that receive this user's push notifications */
+    public function deviceTokens(): HasMany
+    {
+        return $this->hasMany(DeviceToken::class);
+    }
+
     public function assignedVehicles(): HasMany
     {
         return $this->hasMany(Vehicle::class, 'driver_id');

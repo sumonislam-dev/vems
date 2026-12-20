@@ -1,6 +1,6 @@
 # VEMS Mobile App: Plan (MVP)
 
-Status: **Draft. Mobile API in progress (login, the driver trip flow, employee attendance, trip requests and complaints built, 2026-12-20); mobile app not started.** The vehicle GPS tracking backend and web map from §4A are built (November 2026). Last checked against the code: 2026-12-20.
+Status: **Draft. Mobile API in progress (login, the driver trip flow, employee attendance, trip requests, complaints and push notifications built, 2026-12-20); mobile app not started.** The vehicle GPS tracking backend and web map from §4A are built (November 2026). Last checked against the code: 2026-12-20.
 
 This document describes **what** the app does: scope, API, business rules and open questions. **How** to build it (tools, setup, folder layout, order of work) is in [MOBILE_APP_DEVELOPMENT.md](MOBILE_APP_DEVELOPMENT.md).
 
@@ -387,7 +387,10 @@ Types should mirror the API Resources, the same way `resources/js/types/` mirror
 | POST | `/auth/login` | Username or email + password → token (active users only) | none (rate-limited) | `Auth\LoginRequest` logic |
 | POST | `/auth/logout` | Revoke current token | auth | new |
 | GET | `/auth/me` | User, roles, permissions | auth | `HandleInertiaRequests` shape |
-| POST | `/devices` | Register push token | auth | new |
+| POST | `/devices` | Register or refresh the phone's Expo push token (`token`, `platform` android\|ios, `device_name`); tied to the current login | auth | `DeviceController` |
+| DELETE | `/devices` | Stop pushes to this phone (`token`) | auth | `DeviceController` |
+| GET | `/notifications` | In-app notifications, newest first, `?unread=1`, `meta.unread_count`; ids for the app in `payload` | `view-notifications` | `NotificationController` (same rows as the web bell) |
+| POST | `/notifications/{id}/read`, `/notifications/read-all` | Mark read | `view-notifications` | same |
 | GET | `/trips` | Trip list, filters: `date`, `status`, `scope=today\|upcoming\|history` | `view-trips` or `view-own-trips` | `TripController@index`, `Trip::scopeVisibleTo()` |
 | GET | `/trips/{trip}` | Trip detail with passengers and their status | same as above, plus `Trip::scopeVisibleTo()` | `TripController@show` |
 | GET | `/trips/options` | Choices for the request form: trip types (with `counts_attendance`), priorities, departments, `default_department_id`, routes with stops, factories, logistics, user groups with members; vehicles only with `assign-vehicles` (`can_assign_vehicle`) | `create-trips` | `Api\V1\TripOptionsController@index` (same lists as `TripController@create`) |
@@ -549,10 +552,11 @@ Drivers often have weak signal. v1 does **not** support full offline use, but it
 | Vehicle assigned, for passengers | passengers on the trip | **Not sent today** (only the requester is told). Decide in §14 |
 | Complaint status changed | submitter | **Not sent today** (§4.3A) |
 
-Implementation:
-- Add a push channel to the existing notifications, or a listener on `TripNotifier` that sends to all `device_tokens` of recipients.
-- Tokens are removed when the server gets an invalid-token error from Expo/FCM.
-- Respect recipient zones: `App\Support\NotificationRecipients::withPermission()` already filters recipients, so reuse it.
+Implementation (built 2026-12-20):
+- Every notification above is also pushed: `AlertNotification`, `TripStatusUpdated` and `ComplaintAssigned` send through `ExpoPushChannel` next to `database`, so recipients and zones stay exactly as for the bell. The push body is the bell message; its `data` carries `type` and ids such as `trip_id` or `complaint_id`.
+- Tokens live in `device_tokens`, one per phone, tied to the login that registered them: logout, an expired login or a deactivated account removes them.
+- Sending runs on the queue (`SendExpoPushNotifications`, batches of 100, 3 tries). A token Expo reports as `DeviceNotRegistered` is deleted. Push receipts are not checked yet.
+- `PUSH_ENABLED=false` stops all pushes; `EXPO_ACCESS_TOKEN` is needed only with enhanced push security.
 
 ---
 
@@ -582,13 +586,13 @@ Implementation:
 | Phase | Work | Output |
 |---|---|---|
 | 0. Decisions | Confirm role list, first audience (drivers), Android-only, hosting URL, store accounts | Signed-off scope |
-| 1. Backend auth | **Done except device registration:** Sanctum, `routes/api.php`, login/me/logout, rate limit, tests. Still to do: `POST /devices` (with push, phase 7) | Token login works from Postman |
+| 1. Backend auth | **Done:** Sanctum, `routes/api.php`, login/me/logout, rate limit, device registration, tests | Token login works from Postman |
 | 2. Backend trips | **Done (2026-12-20).** Trip list (`scope=today\|upcoming\|history`), detail with `actions`, start/complete, check-in/out/no-show with idempotency, trip vehicle position, tests | API complete for drivers |
 | 3. Mobile skeleton | Expo project, login, secure storage, API client, role-based tabs | Installable dev build |
 | 4. Driver screens | Today's trips, trip detail, check-in/out queue, start/complete, history | Driver flow works end-to-end |
 | 5. Employee screens | My trips, detail, history, own check-in/out, attendance card, trip request | Employee flow |
 | 6. Approvals | Pending list, approve/reject | Approver flow |
-| 7. Push | Token registration, notifications from `TripNotifier` | Push working on test devices |
+| 7. Push | **Backend done (2026-12-20):** token registration, Expo channel on every notification, inbox endpoints. Still to do: the app side (`expo-notifications`) | Push working on test devices |
 | T0. Vendor integration (NITS) | **Done.** Client, per-zone accounts, `tracker_device_number`, poll every minute, mapping into `vehicle_locations`, masked logging. Rate limits still to confirm (§4A.13) | Live positions for vehicles with a tracker |
 | T1. Tracking backend | **Done for vendor points.** `vehicle_locations`, `vehicles.last_*`, ingest rules, permissions in seeder. The phone ingest endpoint belongs to T3 | Points stored and deduplicated |
 | T2. Web live map | **Done.** `/vehicles-tracking` with trails, search and filters (§4A.10) | Managers see live vehicles on the web |

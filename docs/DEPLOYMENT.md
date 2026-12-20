@@ -26,6 +26,8 @@ Copy `.env.example` to `.env`, then set at least:
 | `MAIL_*` | A real mail server (needed for password resets and backup alerts). Check it with `php artisan vems:test-mail you@example.org` |
 | `BACKUP_NOTIFY_EMAIL` | Who gets an email when a backup fails |
 | `SANCTUM_EXPIRATION` | Optional. How long a mobile app login lasts, in minutes (default `43200`, 30 days) |
+| `PUSH_ENABLED` | Optional. `false` stops push notifications to the mobile app (default `true`); the bell notifications still work |
+| `EXPO_ACCESS_TOKEN` | Optional. Only when "enhanced push security" is on in the Expo project |
 
 ## 3. Install
 
@@ -66,7 +68,7 @@ They only run if the server calls Laravel's scheduler every minute.
 
 ## 5. Queue worker
 
-Attendance location lookups run on the queue. Keep a worker running:
+Attendance location lookups and push notifications to the mobile app run on the queue. Keep a worker running:
 
 ```bash
 php artisan queue:work --tries=3 --max-time=3600

@@ -198,7 +198,8 @@ class TripNotifier
         Notification::send($recipients, new AlertNotification(
             'complaint_submitted',
             "New complaint on trip {$complaint->trip?->trip_number}: {$category}.",
-            route('complaints.show', $complaint)
+            route('complaints.show', $complaint),
+            ['complaint_id' => $complaint->id],
         ));
     }
 
@@ -221,6 +222,6 @@ class TripNotifier
             ->unique('id')
             ->reject(fn (User $user) => $user->id === auth()->id());
 
-        Notification::send($recipients, new AlertNotification($type, $message, route('trips.show', $trip)));
+        Notification::send($recipients, new AlertNotification($type, $message, route('trips.show', $trip), ['trip_id' => $trip->id]));
     }
 }

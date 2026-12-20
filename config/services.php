@@ -71,4 +71,17 @@ return [
         'user_agent' => env('NOMINATIM_USER_AGENT', 'VEMS-Attendance/1.0 (admin@example.com)'),
     ],
 
+    /*
+    | Expo push notifications to the mobile app (ExpoPushChannel). Sent from
+    | the queue. The access token is only needed when "enhanced push
+    | security" is turned on in the Expo project. PUSH_ENABLED=false stops
+    | every push; the in-app (bell) notifications are not affected.
+    */
+    'expo' => [
+        'enabled' => (bool) env('PUSH_ENABLED', true),
+        'push_url' => env('EXPO_PUSH_URL', 'https://exp.host/--/api/v2/push/send'),
+        'access_token' => env('EXPO_ACCESS_TOKEN'),
+        'timeout' => (int) env('EXPO_PUSH_TIMEOUT', 10),
+    ],
+
 ];

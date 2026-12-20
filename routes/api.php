@@ -3,6 +3,8 @@
 use App\Http\Controllers\Api\V1\AttendanceController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\ComplaintController;
+use App\Http\Controllers\Api\V1\DeviceController;
+use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\TripController;
 use App\Http\Controllers\Api\V1\TripOptionsController;
 use App\Http\Controllers\Api\V1\TripPassengerController;
@@ -27,6 +29,17 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     Route::middleware(['auth:sanctum', EnsureApiUserIsActive::class, 'throttle:120,1'])->group(function () {
         Route::get('auth/me', [AuthController::class, 'me'])->name('auth.me');
         Route::post('auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
+
+        // This phone's push token; removed again on logout
+        Route::post('devices', [DeviceController::class, 'store'])->name('devices.store');
+        Route::delete('devices', [DeviceController::class, 'destroy'])->name('devices.destroy');
+
+        // In-app notifications (the web's bell)
+        Route::prefix('notifications')->name('notifications.')->middleware('permission:view-notifications')->group(function () {
+            Route::get('/', [NotificationController::class, 'index'])->name('index');
+            Route::post('read-all', [NotificationController::class, 'markAllAsRead'])->name('read-all');
+            Route::post('{id}/read', [NotificationController::class, 'markAsRead'])->name('read');
+        });
 
         // Trips: same permissions as the web routes. Who may act on which
         // trip is checked again per trip in the services.

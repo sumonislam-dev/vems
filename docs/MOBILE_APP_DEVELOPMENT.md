@@ -1,6 +1,6 @@
 # VEMS Mobile App: Development Guide
 
-Status: **API in progress.** Sanctum login, logout and me (§6.1–6.3), the driver trip endpoints (list, detail, start, complete, passenger check-in/out/no-show, vehicle position), the employee attendance endpoints (today, breaks, day check-out, history) trip requests (form options, passenger search, request) and complaints (options, file, list, detail) are built. No mobile app code yet (2026-12-20).
+Status: **API in progress.** Sanctum login, logout and me (§6.1–6.3), the driver trip endpoints (list, detail, start, complete, passenger check-in/out/no-show, vehicle position), the employee attendance endpoints (today, breaks, day check-out, history) trip requests (form options, passenger search, request) complaints (options, file, list, detail), device registration with push notifications, and the notifications inbox are built. No mobile app code yet (2026-12-20).
 
 This guide explains **how to build** the app: tools, setup, folder layout, and the order of work. **What** the app does (scope, endpoints, business rules, open questions) is in [MOBILE_APP_PLAN.md](MOBILE_APP_PLAN.md). Read the plan first. If the two documents disagree, fix the plan, because it is the source of truth for scope.
 
@@ -27,7 +27,7 @@ This guide explains **how to build** the app: tools, setup, folder layout, and t
 | Employee attendance | Ready, shared | Follows trips (`TripDayAttendance`): checking in on a counted trip opens the day. Today, breaks, day check-out and history in `AttendanceService`, called by the web `AttendanceController` and the API. |
 | Complaints | Ready, shared | Filing and visibility in `ComplaintService`, called by `TripFeedbackController` and the API. Handling (`TripFeedbackStateController`) stays on the web. |
 | Vehicle GPS | Ready (web) | NITS vendor API (`app/Services/VehicleTracking/`), `vehicle_locations` table, fleet map, `GET /trips/{trip}/vehicle-location`. The phone does **not** need to send GPS for vehicles with a tracker. |
-| Notifications | Ready (in-app only) | `TripNotifier` writes database notifications. No push yet. |
+| Notifications | Ready, with push | `TripNotifier` writes database notifications; the same ones are pushed to the user's phones through `ExpoPushChannel`. |
 
 The plan was brought up to date with the code on 2026-12-20 (tracking built, attendance now follows trips, permission questions resolved).
 
@@ -63,7 +63,7 @@ The plan was brought up to date with the code on 2026-12-20 (tracking built, att
 | Response shape | **API Resources** (`app/Http/Resources/Api/V1/`) |
 | Validation | **Form Requests**, reused from the web where they already exist |
 | Authorization | Existing `permission:*` middleware + model scopes (`Trip::scopeVisibleTo()`) |
-| Push sending | `device_tokens` table + an Expo push notification channel (for example `laravel-notification-channels/expo`) |
+| Push sending | `device_tokens` table + our own `ExpoPushChannel` (no extra package), sent from the queue |
 | Tests | **Pest** feature tests in `tests/Feature/Api/V1/` |
 
 ---
@@ -189,10 +189,13 @@ This is the step most likely to be skipped, and skipping it is the most likely w
 
 ### 6.6 Push notifications
 
-1. Migration: `device_tokens` (`user_id`, `token` unique, `platform`, `last_seen_at`).
-2. `POST /api/v1/devices` saves or refreshes the token after login. `auth/logout` deletes it.
-3. Add the Expo channel to the notifications `TripNotifier` sends, next to `database`. Recipients stay the same (`NotificationRecipients::withPermission()`).
-4. Delete a token when Expo reports it is invalid.
+**Done.**
+
+1. `device_tokens` (`user_id`, `personal_access_token_id`, `token` unique, `platform`, `device_name`, `last_seen_at`). Deleting the login (logout, expiry, deactivation) deletes the token.
+2. `POST /api/v1/devices` saves or refreshes the token: call it after login and on every app start. `DELETE /api/v1/devices` stops pushes to the phone.
+3. `ExpoPushChannel` sits next to `database` on `AlertNotification`, `TripStatusUpdated` and `ComplaintAssigned`, so recipients stay the same (`NotificationRecipients::withPermission()`).
+4. `SendExpoPushNotifications` (queued) deletes a token when Expo reports `DeviceNotRegistered`.
+5. The app reads `data.type` and the ids (`trip_id`, `complaint_id`) of a tapped push to open the screen, and `GET /api/v1/notifications` for the inbox.
 
 ### 6.7 Permissions
 
@@ -321,7 +324,7 @@ Native changes (new native packages, permissions, app icon) need a new store bui
 - [x] Employee attendance endpoints (today, breaks, day check-out, history) with idempotency and tests
 - [x] Trip request endpoints (options, passenger search, request) with tests
 - [x] Complaint endpoints (options, file, list, detail) with tests
-- [ ] Push: `device_tokens`, Expo channel on `TripNotifier`
+- [x] Push: `device_tokens`, Expo channel on the notifications, inbox endpoints
 - [ ] Expo app: login, permission-based tabs, all screens in §7.4
 - [ ] Retry queue tested in airplane mode
 - [ ] Preview APK tested by pilot drivers
