@@ -108,7 +108,7 @@ class TripStateService
      */
     public function start(Trip $trip, User $actor, array $input): void
     {
-        $this->authorizeStartOrComplete($trip, $actor, 'check-in-trips');
+        $this->authorizeStartOrComplete($trip, $actor, complete: false);
 
         if (! $trip->canTransitionTo(TripStatus::InProgress)) {
             throw new TripActionException('Trip cannot be started in current status.');
@@ -154,7 +154,7 @@ class TripStateService
      */
     public function complete(Trip $trip, User $actor, array $input): void
     {
-        $this->authorizeStartOrComplete($trip, $actor, 'check-out-trips');
+        $this->authorizeStartOrComplete($trip, $actor, complete: true);
 
         if (! $trip->canTransitionTo(TripStatus::Completed)) {
             throw new TripActionException('Trip cannot be completed in current status.');
@@ -230,16 +230,23 @@ class TripStateService
     }
 
     /**
-     * Start/complete: anyone with edit-trips (managers/officers), or the
-     * driver currently assigned to the trip's vehicle if their role has
-     * $driverPermission (check-in-trips to start, check-out-trips to
-     * complete). They're the one who knows when the trip departed/ended.
+     * Whether $actor may start (or, with $complete, complete) this trip at
+     * all, whatever its status: anyone with edit-trips (managers/officers),
+     * or the driver currently assigned to the trip's vehicle if their role
+     * has check-in-trips (start) / check-out-trips (complete). They're the
+     * one who knows when the trip departed/ended.
      */
-    private function authorizeStartOrComplete(Trip $trip, User $actor, string $driverPermission): void
+    public function mayStartOrComplete(Trip $trip, User $actor, bool $complete = false): bool
     {
         $isAssignedDriver = $trip->vehicle && $trip->vehicle->driver_id === $actor->id;
+        $driverPermission = $complete ? 'check-out-trips' : 'check-in-trips';
 
-        abort_unless($actor->can('edit-trips') || ($isAssignedDriver && $actor->can($driverPermission)), 403);
+        return $actor->can('edit-trips') || ($isAssignedDriver && $actor->can($driverPermission));
+    }
+
+    private function authorizeStartOrComplete(Trip $trip, User $actor, bool $complete): void
+    {
+        abort_unless($this->mayStartOrComplete($trip, $actor, $complete), 403);
     }
 
     /**

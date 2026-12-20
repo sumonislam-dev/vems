@@ -1,6 +1,6 @@
 # VEMS Mobile App: Plan (MVP)
 
-Status: **Draft. Mobile API started (Sanctum login, 2026-12-20); mobile app not started.** The vehicle GPS tracking backend and web map from §4A are built (November 2026). Last checked against the code: 2026-12-20.
+Status: **Draft. Mobile API in progress (login and the driver trip flow built, 2026-12-20); mobile app not started.** The vehicle GPS tracking backend and web map from §4A are built (November 2026). Last checked against the code: 2026-12-20.
 
 This document describes **what** the app does: scope, API, business rules and open questions. **How** to build it (tools, setup, folder layout, order of work) is in [MOBILE_APP_DEVELOPMENT.md](MOBILE_APP_DEVELOPMENT.md).
 
@@ -458,6 +458,8 @@ Taken from the code (`App\Services\TripDayAttendance`, `AttendanceController`, `
 
 ## 7. Data shapes (draft)
 
+**Built shapes (2026-12-20):** the real responses are defined by `app/Http/Resources/Api/V1/` (`TripResource`, `TripDetailResource` with `passengers` and `actions`, `TripPassengerResource`, `UserResource`) and shown in `tests/Feature/Api/V1/`. Lists and single trips are wrapped in `data` (lists add `links` and `meta`). Use those over the drafts below.
+
 ### Login response
 
 ```json
@@ -529,7 +531,7 @@ Drivers often have weak signal. v1 does **not** support full offline use, but it
 1. Save each check-in/out/no-show locally with a generated `idempotency_key` (UUID) before sending.
 2. Send it. On success, remove it from the queue.
 3. On network failure, keep it in the queue and retry when the app is open or the network returns.
-4. The server must treat a repeated `idempotency_key` as "already done" and return the original result. **Half of this exists:** the models already return the existing event for a repeated key (`TripPassenger::createPassengerEvent()`, `AttendanceRecord::findByIdempotencyKey()`). But `PassengerAttendanceService::checkIn()` checks the passenger's status *before* it reaches the model, so a retry after a timeout still gets "already checked in". The API must look up the key first and return the original event. Until then, the app must treat "already checked in" as success.
+4. The server must treat a repeated `idempotency_key` as "already done" and return the original result. **Built (2026-12-20) for passenger check-in, check-out and no-show:** `PassengerAttendanceService` looks up the key before the status checks and returns the original event (HTTP 200, same `event.id`). Attendance events (`AttendanceRecord::findByIdempotencyKey()`) already did this. Trip start and complete have no key: a retried start gets "Trip cannot be started in current status.", which the app should treat as done when the trip is already `in_progress`.
 5. Show a visible "pending sync" badge on passengers with queued actions.
 
 ---
@@ -580,7 +582,7 @@ Implementation:
 |---|---|---|
 | 0. Decisions | Confirm role list, first audience (drivers), Android-only, hosting URL, store accounts | Signed-off scope |
 | 1. Backend auth | **Done except device registration:** Sanctum, `routes/api.php`, login/me/logout, rate limit, tests. Still to do: `POST /devices` (with push, phase 7) | Token login works from Postman |
-| 2. Backend trips | Trip list/detail, start/complete, check-in/out/no-show with idempotency, tests | API complete for drivers |
+| 2. Backend trips | **Done (2026-12-20).** Trip list (`scope=today\|upcoming\|history`), detail with `actions`, start/complete, check-in/out/no-show with idempotency, trip vehicle position, tests | API complete for drivers |
 | 3. Mobile skeleton | Expo project, login, secure storage, API client, role-based tabs | Installable dev build |
 | 4. Driver screens | Today's trips, trip detail, check-in/out queue, start/complete, history | Driver flow works end-to-end |
 | 5. Employee screens | My trips, detail, history, own check-in/out, attendance card, trip request | Employee flow |

@@ -1,6 +1,6 @@
 # VEMS Mobile App: Development Guide
 
-Status: **API started.** Sanctum login, logout and me are built (§6.1–6.3). No mobile app code yet (2026-12-20).
+Status: **API in progress.** Sanctum login, logout and me (§6.1–6.3), and the driver trip endpoints (list, detail, start, complete, passenger check-in/out/no-show, vehicle position) are built. No mobile app code yet (2026-12-20).
 
 This guide explains **how to build** the app: tools, setup, folder layout, and the order of work. **What** the app does (scope, endpoints, business rules, open questions) is in [MOBILE_APP_PLAN.md](MOBILE_APP_PLAN.md). Read the plan first. If the two documents disagree, fix the plan, because it is the source of truth for scope.
 
@@ -20,7 +20,7 @@ This guide explains **how to build** the app: tools, setup, folder layout, and t
 
 | Area | State | Notes |
 |---|---|---|
-| JSON API for mobile | Started | Sanctum installed. `routes/api.php` has `/api/v1/auth/login`, `/auth/me`, `/auth/logout`. The `/api/*` routes in `routes/web.php` are session-only helpers for the web pages. |
+| JSON API for mobile | Started | Sanctum installed. `routes/api.php` has login, me, logout, and the trip endpoints (`/api/v1/trips...`). The `/api/*` routes in `routes/web.php` are session-only helpers for the web pages. |
 | Roles and permissions | Ready | `employee` and `driver` already have the permissions the app needs (`RolePermissionSeeder`). |
 | Trip state changes | Ready, shared | `TripStateService` (`approve`, `bulkApprove`, `reject`, `start`, `complete`, `cancel`, `cancelSeries`), called by `TripStateController`. Ready for the API. |
 | Passenger check-in/out/no-show | Ready, shared | `PassengerAttendanceService` (`checkIn`, `checkOut`, `markNoShow`, `correctEvent`), called by `TripPassengerController`. Ready for the API. |
@@ -316,7 +316,7 @@ Native changes (new native packages, permissions, app icon) need a new store bui
 - [x] Trip state rules moved out of `TripStateController` (`TripStateService`), web tests still passing
 - [x] Passenger attendance rules moved out of `TripPassengerController` (`PassengerAttendanceService`)
 - [x] Trip vehicle location moved out of `TripVehicleLocationController` (`TripVehicleLocationService`)
-- [ ] Driver endpoints (trips, start/complete, passenger attendance) with idempotency and tests
+- [x] Driver endpoints (trips, start/complete, passenger attendance) with idempotency and tests
 - [ ] Employee endpoints (my trips, attendance, trip request, vehicle location, complaints) with tests
 - [ ] Push: `device_tokens`, Expo channel on `TripNotifier`
 - [ ] Expo app: login, permission-based tabs, all screens in §7.4

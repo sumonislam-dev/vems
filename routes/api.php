@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\TripController;
+use App\Http\Controllers\Api\V1\TripPassengerController;
 use App\Http\Middleware\EnsureApiUserIsActive;
 use Illuminate\Support\Facades\Route;
 
@@ -19,8 +21,34 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         ->middleware('throttle:10,1')
         ->name('auth.login');
 
-    Route::middleware(['auth:sanctum', EnsureApiUserIsActive::class])->group(function () {
+    Route::middleware(['auth:sanctum', EnsureApiUserIsActive::class, 'throttle:120,1'])->group(function () {
         Route::get('auth/me', [AuthController::class, 'me'])->name('auth.me');
         Route::post('auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
+
+        // Trips: same permissions as the web routes. Who may act on which
+        // trip is checked again per trip in the services.
+        Route::middleware('permission:view-trips|view-own-trips')->group(function () {
+            Route::get('trips', [TripController::class, 'index'])->name('trips.index');
+            Route::get('trips/{trip}', [TripController::class, 'show'])->whereNumber('trip')->name('trips.show');
+        });
+        Route::post('trips/{trip}/start', [TripController::class, 'start'])->name('trips.start');
+        Route::post('trips/{trip}/complete', [TripController::class, 'complete'])->name('trips.complete');
+        Route::get('trips/{trip}/vehicle-location', [TripController::class, 'vehicleLocation'])
+            ->whereNumber('trip')
+            ->middleware('permission:track-trip-vehicle')
+            ->name('trips.vehicle-location');
+
+        // Passengers on a trip
+        Route::prefix('trips/{trip}/passengers/{tripPassenger}')->name('trips.passengers.')->group(function () {
+            Route::post('check-in', [TripPassengerController::class, 'checkIn'])
+                ->middleware('permission:capture-passenger-attendance|capture-own-trip-attendance')
+                ->name('check-in');
+            Route::post('check-out', [TripPassengerController::class, 'checkOut'])
+                ->middleware('permission:capture-passenger-attendance|capture-own-trip-attendance')
+                ->name('check-out');
+            Route::post('no-show', [TripPassengerController::class, 'noShow'])
+                ->middleware('permission:capture-passenger-attendance')
+                ->name('no-show');
+        });
     });
 });

@@ -1,5 +1,6 @@
 <?php
 
+use App\Exceptions\TripActionException;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -41,4 +42,13 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/v1/*') || $request->expectsJson()
         );
+
+        // A trip action the rules refuse ("Trip cannot be started in current
+        // status.", ...). Web controllers catch it themselves and flash the
+        // message; in the API it becomes a 422 with that message.
+        $exceptions->render(function (TripActionException $e, Request $request) {
+            if ($request->is('api/v1/*')) {
+                return response()->json(['message' => $e->getMessage()], 422);
+            }
+        });
     })->create();
