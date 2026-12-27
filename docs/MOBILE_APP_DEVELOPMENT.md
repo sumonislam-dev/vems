@@ -300,8 +300,8 @@ Tested in airplane mode on the Android emulator (2026-12-27), on a throwaway tri
 | Profile | Output | Use |
 |---|---|---|
 | `development` | Dev client APK | Daily development on a phone, with fast refresh |
-| `preview` | APK | Send to testers and pilot drivers directly |
-| `production` | AAB | Upload to Google Play |
+| `preview` | APK | Send to testers and pilot drivers directly; for now (2026-12-27) the only way the app is released |
+| `production` | AAB | Upload to Google Play (not used yet) |
 
 `preview` and `production` build in `EXPO_PUBLIC_API_URL=https://vems.rsc-bd.org` (EAS doesn't upload the gitignored `.env`). `development` has none, so its login screen asks for the server. A tester can switch a build to another server with **Change** on the login screen; the address is checked with `GET /api/v1/ping` first, and release builds accept `https://` only.
 

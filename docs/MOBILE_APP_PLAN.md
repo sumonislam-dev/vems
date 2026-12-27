@@ -628,6 +628,8 @@ Rough effort for one developer with Laravel and React experience: phases 1–2 a
 
 ## 13. Store and operations
 
+- **Distribution for now** (decided 2026-12-27): the `preview` APK only, installed directly from the EAS build link, with updates on the `preview` channel. Android package name `rsc.vems`. No Google Play or App Store yet; the points below apply when that changes.
+
 - **Google Play**: one-time developer account fee. Needs a privacy policy URL (the app handles personal data and location), data-safety form, and a target SDK that meets current Play requirements at release time.
 - **Apple App Store** (later): yearly developer fee, review guidelines for location and background use.
 - **Hosting**: confirm the production URL and TLS certificate before phase 3. Follow `docs/DEPLOYMENT.md` for queue worker and scheduler, since push notifications run through the queue.

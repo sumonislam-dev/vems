@@ -57,6 +57,20 @@ a new domain needs a new build or an over-the-air update (below), with the new a
 `RELEASE_SERVER` (`src/server/server.ts`), `eas.json` and the EAS environment variables; keep the
 old domain serving the API until phones have updated.
 
+## Installing the app (APK)
+
+For now the app goes to phones as an APK, not through Google Play or the App Store. Build it on
+Expo's servers (the free plan includes 15 Android builds a month):
+
+```bash
+npx eas-cli@latest build --profile preview --platform android
+```
+
+The build page on expo.dev gives a download link and a QR code. On the phone, open the link,
+allow installing from that source when Android asks, and install. A new APK installs over the
+old one and keeps the login. Most fixes don't need a new APK: publish them as an over-the-air
+update to the `preview` channel (below).
+
 ## Over-the-air updates
 
 JavaScript and image changes reach installed apps without the Play Store, through `expo-updates`
@@ -99,8 +113,8 @@ skips push there (Profile says so). Pushes need the installed app, a development
 The code is in `src/push/`; the server side is `POST /api/v1/devices` and `ExpoPushChannel`.
 To make pushes work:
 
-1. Choose the Android package name and iOS bundle id, and set `android.package` and
-   `ios.bundleIdentifier` in `app.json`. They can't change once the app is on Google Play.
+1. Android package name: `rsc.vems` (`android.package` in `app.json`, set 2026-12-27). Keep
+   it: phones only update an installed app from an APK with the same name. iOS isn't set up.
 2. Expo project: done (2026-12-27). `app.json` has the owner `rscitbds-team`, the slug
    `rsc-vems` and `extra.eas.projectId`; to work with it, `npx eas-cli@latest login` with that
    Expo account.
