@@ -631,7 +631,7 @@ Rough effort for one developer with Laravel and React experience: phases 1–2 a
 - **Google Play**: one-time developer account fee. Needs a privacy policy URL (the app handles personal data and location), data-safety form, and a target SDK that meets current Play requirements at release time.
 - **Apple App Store** (later): yearly developer fee, review guidelines for location and background use.
 - **Hosting**: confirm the production URL and TLS certificate before phase 3. Follow `docs/DEPLOYMENT.md` for queue worker and scheduler, since push notifications run through the queue.
-- **Updates**: Expo OTA (`expo-updates`, installed 2026-12-27) for JavaScript-only changes, published to the `preview` channel first, then `production`. The app downloads in the background and offers a restart; it never restarts by itself. Native changes need a new store build. Needs `eas update:configure` with the Expo account before the first store build (`mobile/README.md`).
+- **Updates**: Expo OTA (`expo-updates`, installed 2026-12-27) for JavaScript-only changes, published to the `preview` channel first, then `production`. The app downloads in the background and offers a restart; it never restarts by itself. Native changes need a new store build. Linked to the Expo project `@rscitbds-team/rsc-vems` (2026-12-27); builds from then on receive updates (`mobile/README.md`).
 - **Support**: a named contact for drivers, and a simple way to report a bad check-in.
 
 ---
@@ -683,7 +683,7 @@ Rough effort for one developer with Laravel and React experience: phases 1–2 a
 - [x] Trip vehicle location moved out of `TripVehicleLocationController` into `TripVehicleLocationService` (2026-12-20)
 - [x] Sanctum added, login/me/logout with tests (2026-12-20)
 - [ ] Package name and bundle id chosen (§14.20)
-- [ ] Expo project (`eas init`) and Firebase project set up, push tested on a phone (§9)
+- [ ] Expo project (`eas init`, done 2026-12-27) and Firebase project set up, push tested on a phone (§9)
 - [ ] Production API host and TLS confirmed
 - [ ] Play Console account created
 - [ ] Privacy policy drafted

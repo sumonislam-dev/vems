@@ -73,15 +73,13 @@ build.
 - `preview` builds take updates from the `preview` channel, `production` builds from `production`
   (`eas.json`).
 
-One-time setup (with the Expo account from the push setup):
-
-1. `npx eas-cli@latest update:configure` adds `updates.url` (and the project id) to `app.json`.
-   Until then `expo-updates` stays switched off.
-2. `eas update` doesn't read `eas.json`'s `env`, so store the server address as an EAS
-   environment variable too:
-   `npx eas-cli@latest env:create --name EXPO_PUBLIC_API_URL --value https://vems.rsc-bd.org --environment preview --environment production --visibility plaintext`.
-   (Release builds fall back to `https://vems.rsc-bd.org` in `src/server/server.ts` anyway.)
-3. Make a new build: only builds made after step 1 receive updates.
+Setup (done 2026-12-27): the app is the Expo project `@rscitbds-team/rsc-vems`
+(`extra.eas.projectId` and `updates.url` in `app.json`), and `EXPO_PUBLIC_API_URL` is an EAS
+environment variable for `preview` and `production`, because `eas update` doesn't read
+`eas.json`'s `env` (release builds fall back to `https://vems.rsc-bd.org` in
+`src/server/server.ts` anyway). To change the address: `npx eas-cli@latest env:set` or the
+project's Environment variables page. Only builds made after this setup receive updates, so the
+first preview APK is the first one that can.
 
 Publish to the pilot phones first, then to everyone:
 
@@ -103,8 +101,9 @@ To make pushes work:
 
 1. Choose the Android package name and iOS bundle id, and set `android.package` and
    `ios.bundleIdentifier` in `app.json`. They can't change once the app is on Google Play.
-2. `npx eas-cli@latest login`, then `npx eas-cli@latest init` in `mobile/`. This writes
-   `extra.eas.projectId` into `app.json`; without it Profile says "Not set up in this build".
+2. Expo project: done (2026-12-27). `app.json` has the owner `rscitbds-team`, the slug
+   `rsc-vems` and `extra.eas.projectId`; to work with it, `npx eas-cli@latest login` with that
+   Expo account.
 3. Firebase: create a project, add an Android app with the same package name, download
    `google-services.json` into `mobile/` and set `"android": { "googleServicesFile":
    "./google-services.json" }`.

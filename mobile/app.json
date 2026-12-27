@@ -1,14 +1,16 @@
 {
   "expo": {
     "name": "VEMS",
-    "slug": "vems",
+    "slug": "rsc-vems",
+    "owner": "rscitbds-team",
     "version": "1.0.0",
     "runtimeVersion": {
       "policy": "fingerprint"
     },
     "updates": {
       "checkAutomatically": "ON_LOAD",
-      "fallbackToCacheTimeout": 0
+      "fallbackToCacheTimeout": 0,
+      "url": "https://u.expo.dev/a14ac470-3742-44f0-bdaa-8c8782b2c51c"
     },
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -59,6 +61,11 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "a14ac470-3742-44f0-bdaa-8c8782b2c51c"
+      }
     }
   }
 }
