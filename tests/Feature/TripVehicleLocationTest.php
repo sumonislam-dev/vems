@@ -67,10 +67,22 @@ function tripWithTrackedVehicle(User $requester, int $startsInMinutes = 10, arra
     ], $tripOverrides));
 }
 
-it('shows the current vehicle position to a passenger on the trip inside the window', function () {
+/** A trip that has started, with $user as a passenger */
+function startedTripWithPassenger(User $user, array $tripOverrides = [], bool $withPosition = true): Trip
+{
+    $trip = tripWithTrackedVehicle(
+        User::factory()->create(['user_type' => 'employee']),
+        tripOverrides: ['status' => 'in_progress', ...$tripOverrides],
+        withPosition: $withPosition,
+    );
+    TripPassenger::create(['trip_id' => $trip->id, 'user_id' => $user->id, 'status' => 'boarded']);
+
+    return $trip;
+}
+
+it('shows the current vehicle position to a passenger once the trip has started', function () {
     $passenger = tripTrackingUser('trip-passenger');
-    $trip = tripWithTrackedVehicle(User::factory()->create(['user_type' => 'employee']));
-    TripPassenger::create(['trip_id' => $trip->id, 'user_id' => $passenger->id, 'status' => 'pending']);
+    $trip = startedTripWithPassenger($passenger);
 
     $this->actingAs($passenger)
         ->getJson(route('trips.vehicle-location', $trip))
@@ -81,53 +93,77 @@ it('shows the current vehicle position to a passenger on the trip inside the win
         ->assertJsonMissing(['trail']);
 });
 
-it('lets the requester see the vehicle on their own trip', function () {
-    $requester = tripTrackingUser('trip-requester');
-    $trip = tripWithTrackedVehicle($requester);
+it('shows the position to the driver of the vehicle', function () {
+    $driver = tripTrackingUser('trip-driver');
+    $trip = tripWithTrackedVehicle(User::factory()->create(['user_type' => 'employee']), tripOverrides: ['status' => 'in_progress']);
+    Vehicle::whereKey($trip->vehicle_id)->update(['driver_id' => $driver->id]);
 
-    $this->actingAs($requester)
+    $this->actingAs($driver)
         ->getJson(route('trips.vehicle-location', $trip))
         ->assertOk()
         ->assertJsonPath('available', true);
 });
 
-it('does not show the position before the 30-minute window opens', function () {
+it('does not show the position to a requester who is not on the trip', function () {
+    $requester = tripTrackingUser('trip-requester');
+    $trip = tripWithTrackedVehicle($requester, tripOverrides: ['status' => 'in_progress']);
+
+    $this->actingAs($requester)
+        ->getJson(route('trips.vehicle-location', $trip))
+        ->assertOk()
+        ->assertJsonPath('available', false)
+        ->assertJsonPath('reason', 'not_on_trip')
+        ->assertJsonMissing(['position']);
+});
+
+it('does not show the position to staff who can see every trip but are not on it', function () {
+    $staff = tripTrackingUser('trip-staff');
+    Permission::firstOrCreate(['name' => 'view-trips', 'guard_name' => 'web']);
+    $staff->givePermissionTo('view-trips');
+    $trip = startedTripWithPassenger(tripTrackingUser('trip-staff-passenger'));
+
+    $this->actingAs($staff)
+        ->getJson(route('trips.vehicle-location', $trip))
+        ->assertOk()
+        ->assertJsonPath('reason', 'not_on_trip');
+});
+
+it('does not show the position before the trip has started', function () {
     $passenger = tripTrackingUser('trip-early');
-    $trip = tripWithTrackedVehicle($passenger, startsInMinutes: 120);
-    TripPassenger::create(['trip_id' => $trip->id, 'user_id' => $passenger->id, 'status' => 'pending']);
+    $trip = startedTripWithPassenger($passenger, ['status' => 'assigned']);
 
     $this->actingAs($passenger)
         ->getJson(route('trips.vehicle-location', $trip))
         ->assertOk()
         ->assertJsonPath('available', false)
-        ->assertJsonPath('reason', 'not_started_yet');
+        ->assertJsonPath('reason', 'not_started');
 });
 
 it('reports no vehicle when none is assigned to the trip', function () {
-    $requester = tripTrackingUser('trip-novehicle');
-    $trip = tripWithTrackedVehicle($requester, tripOverrides: ['vehicle_id' => null]);
+    $passenger = tripTrackingUser('trip-novehicle');
+    $trip = startedTripWithPassenger($passenger, ['vehicle_id' => null]);
 
-    $this->actingAs($requester)
+    $this->actingAs($passenger)
         ->getJson(route('trips.vehicle-location', $trip))
         ->assertOk()
         ->assertJsonPath('reason', 'no_vehicle');
 });
 
 it('reports the trip as closed once it is completed', function () {
-    $requester = tripTrackingUser('trip-closed');
-    $trip = tripWithTrackedVehicle($requester, tripOverrides: ['status' => 'completed']);
+    $passenger = tripTrackingUser('trip-closed');
+    $trip = startedTripWithPassenger($passenger, ['status' => 'completed']);
 
-    $this->actingAs($requester)
+    $this->actingAs($passenger)
         ->getJson(route('trips.vehicle-location', $trip))
         ->assertOk()
         ->assertJsonPath('reason', 'trip_closed');
 });
 
 it('reports no position when the vehicle has not reported yet', function () {
-    $requester = tripTrackingUser('trip-nopos');
-    $trip = tripWithTrackedVehicle($requester, withPosition: false);
+    $passenger = tripTrackingUser('trip-nopos');
+    $trip = startedTripWithPassenger($passenger, withPosition: false);
 
-    $this->actingAs($requester)
+    $this->actingAs($passenger)
         ->getJson(route('trips.vehicle-location', $trip))
         ->assertOk()
         ->assertJsonPath('reason', 'no_position');
@@ -158,15 +194,27 @@ it('forbids the endpoint without track-trip-vehicle', function () {
  */
 
 it('returns the trip vehicle position from the service, without an HTTP request', function () {
-    $requester = tripTrackingUser('trip-service-1');
-    $trip = tripWithTrackedVehicle($requester);
+    $passenger = tripTrackingUser('trip-service-1');
+    $trip = startedTripWithPassenger($passenger);
 
-    $result = app(TripVehicleLocationService::class)->forUser($trip->id, $requester);
+    $result = app(TripVehicleLocationService::class)->forUser($trip->id, $passenger);
 
     expect($result['available'])->toBeTrue()
         ->and($result['position']['latitude'])->toBe(23.81)
         ->and($result['position']['is_stale'])->toBeFalse()
         ->and($result)->not->toHaveKey('trail');
+});
+
+it('lets only people on a started trip track it, per mayTrack()', function () {
+    $passenger = tripTrackingUser('trip-service-4');
+    $requester = tripTrackingUser('trip-service-5');
+    $started = startedTripWithPassenger($passenger, ['requested_by' => $requester->id]);
+    $notStarted = startedTripWithPassenger($passenger, ['status' => 'approved']);
+    $service = app(TripVehicleLocationService::class);
+
+    expect($service->mayTrack($started, $passenger))->toBeTrue()
+        ->and($service->mayTrack($started, $requester))->toBeFalse()
+        ->and($service->mayTrack($notStarted, $passenger))->toBeFalse();
 });
 
 it('hides a trip the user is not on from the service', function () {

@@ -79,6 +79,8 @@ export type TripActions = {
   can_record_passengers: boolean;
   my_passenger_id: number | null;
   can_check_in_self: boolean;
+  /** The vehicle on the map: people on the trip, once it has started */
+  can_track_vehicle: boolean;
 };
 
 /** TripDetailResource: GET /trips/{id} */
@@ -164,3 +166,27 @@ export type AttendanceToday = {
   actions: AttendanceActions;
   trips: AttendanceTripRow[];
 };
+
+/** GET /trips/{id}/vehicle-location (TripVehicleLocationService::forUser) */
+export type VehicleLocation =
+  | {
+      available: true;
+      vehicle: { registration_number: string; name: string };
+      position: {
+        latitude: number;
+        longitude: number;
+        speed_kmh: number | null;
+        /** "2026-12-27T10:42:10+06:00" */
+        last_location_at: string;
+        /** No report for a while: the tracker may be off or out of signal */
+        is_stale: boolean;
+      };
+      /** The route's stops, in order */
+      stops: { name: string; latitude: number; longitude: number }[];
+      generated_at: string;
+    }
+  | {
+      available: false;
+      reason: 'not_on_trip' | 'no_vehicle' | 'trip_closed' | 'not_started' | 'no_position';
+      message: string;
+    };

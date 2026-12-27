@@ -10,6 +10,7 @@ import { PassengerList } from '@/components/passenger-list';
 import { SuccessBanner } from '@/components/success-banner';
 import { SyncFailures } from '@/components/sync-failures';
 import { TripActions } from '@/components/trip-actions';
+import { VehicleLocationCard } from '@/components/vehicle-map';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Card, Loading, Message, StatusBadge } from '@/components/ui';
@@ -20,7 +21,8 @@ import { formatDate, formatTimeRange, formatTimestamp, humanize } from '@/lib/fo
 /**
  * One trip: when and where, the buttons this user may press (start,
  * complete; from `trip.actions`), vehicle and driver, details, and the
- * passengers with check-in / check-out / no-show while it is in progress.
+ * passengers with check-in / check-out / no-show while it is in progress,
+ * and where the vehicle is (for the people on the trip, once it started).
  */
 export default function TripScreen() {
   const { id, notice: arrivedWith } = useLocalSearchParams<{ id: string; notice?: string }>();
@@ -73,6 +75,7 @@ export default function TripScreen() {
         <Summary trip={trip} />
         <TripActions trip={trip} onSuccess={(message) => setNotice({ id: Date.now(), message })} />
         <SyncFailures tripId={trip.id} />
+        {trip.actions.can_track_vehicle ? <VehicleLocationCard tripId={trip.id} /> : null}
         {/* While passengers are being checked in, they come first */}
         {recording ? <Passengers trip={trip} /> : null}
         <VehicleCard trip={trip} />

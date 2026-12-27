@@ -59,6 +59,7 @@ function RootNavigator() {
         {/* Pushed over the tabs, with a back button; the screen sets its title */}
         <Stack.Screen name="trips/[id]" options={{ headerShown: true, title: 'Trip', headerBackTitle: 'Back' }} />
         <Stack.Screen name="trips/new" options={{ headerShown: true, title: 'Request a trip', headerBackTitle: 'Back' }} />
+        <Stack.Screen name="trips/[id]/map" options={{ headerShown: true, title: 'Vehicle', headerBackTitle: 'Back' }} />
       </Stack.Protected>
       <Stack.Protected guard={status === 'signedOut'}>
         <Stack.Screen name="sign-in" />

@@ -91,7 +91,7 @@ Not in v1: sending the vehicle's GPS from the driver's phone (§4A.9). Vehicles 
 4. **Check in and check out of my trip** (one button each), while the trip is in progress. This is the same passenger check-in the driver does, on the employee's own row (`capture-own-trip-attendance`). GPS is required.
 5. **Today's attendance card**: current status (not checked in / checked in / on break / checked out), check-in time, break time so far. On a counted trip type (§2), the trip check-in in step 4 is what opens the day. There is no separate attendance check-in button any more.
 6. **Start break** and **end break**, and **check out** of the day with optional factory picker and free-text location, matching the web form. GPS is required.
-7. **Track the vehicle:** map of the vehicle on their trip, with last position, speed when the tracker sends it, and the route's stops. Shown only in the window in §4A.7. Next stop and ETA are not built yet.
+7. **Track the vehicle:** map of the vehicle on their trip, with last position, speed when the tracker sends it, and the route's stops. Shown only while the trip is in progress (§4A.7). Next stop and ETA are not built yet.
 8. **Trip history** and **attendance history** (own records, with break minutes and totals per day).
 9. **Complaints and feedback** about their trips (§4.3A).
 10. Push notification when a request is approved, rejected, or a vehicle is assigned.
@@ -247,12 +247,12 @@ Start with polling. Move to Reverb when the map page is in daily use and the 10�
 |---|---|---|
 | Transport manager, admin, super-admin | All vehicles, live map, trails | `view-vehicle-tracking` |
 | Management | Live map, read-only | `view-vehicle-tracking` |
-| Employee on a trip | Vehicle on their trip: last position, speed (if sent), route stops. Next stop and ETA later | `track-trip-vehicle` + trip visible to them (`Trip::scopeVisibleTo()`) |
+| Employee on a trip | Vehicle on their trip: last position, speed (if sent), route stops. Next stop and ETA later | `track-trip-vehicle` + a passenger on the trip |
 | Driver | Vehicle they drive: same map as employees | `track-trip-vehicle` (plus `send-vehicle-location` only if phone sending is built) |
 
 Logistics is not a separate role: `assign-vehicles` belongs to `transport-manager`, which already has `view-vehicle-tracking`.
 
-**Window (built, 30 minutes):** employees and drivers see the position from 30 minutes before the scheduled start (`TripVehicleLocationService::WINDOW_BEFORE_MINUTES`) while the trip is `approved`, `assigned` or `in_progress`. Otherwise the endpoint returns `available: false` with a reason (`no_vehicle`, `not_approved`, `trip_closed`, ...). The business still needs to confirm the 30 minutes (§14).
+**Only their own started trip (decided 2026-12-27):** a trip's passengers and its vehicle's driver see the position only while the trip is `in_progress`. The requester (when not riding) and staff who can see every trip do not; staff use the fleet map (`view-vehicle-tracking`). This replaced the earlier 30-minute window before the scheduled start. The rule is in `TripVehicleLocationService` (web and app); `mayTrack()` fills the app's `actions.can_track_vehicle`. Otherwise the endpoint returns `available: false` with a reason (`not_on_trip`, `no_vehicle`, `not_started`, `trip_closed`, `no_position`).
 
 **Employees and drivers do not see the trail.** They see the current position and the trip's route and stops only. Trails stay with users who have `view-vehicle-tracking`. This is the main privacy limit in this design.
 
