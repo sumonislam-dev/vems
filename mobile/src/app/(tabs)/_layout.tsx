@@ -1,5 +1,6 @@
 import { NativeTabs } from 'expo-router/native-tabs';
 
+import { useUnreadCount } from '@/api/endpoints/notifications';
 import { useCan } from '@/auth/can';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -11,6 +12,8 @@ import { useTheme } from '@/hooks/use-theme';
 export default function TabsLayout() {
   const can = useCan();
   const theme = useTheme();
+  const seesNotifications = can('view-notifications');
+  const unread = useUnreadCount(seesNotifications).data ?? 0;
 
   return (
     <NativeTabs
@@ -34,6 +37,15 @@ export default function TabsLayout() {
         hidden={!can(['create-complaints', 'view-own-complaints', 'view-complaints'])}>
         <NativeTabs.Trigger.Label>Complaints</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="exclamationmark.bubble" md="feedback" />
+      </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="notifications" hidden={!seesNotifications}>
+        <NativeTabs.Trigger.Label>Notifications</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="bell" md="notifications" />
+        {/* With any text expo-router ignores hidden: no text at 0 */}
+        <NativeTabs.Trigger.Badge hidden={unread === 0}>
+          {unread === 0 ? undefined : unread > 99 ? '99+' : String(unread)}
+        </NativeTabs.Trigger.Badge>
       </NativeTabs.Trigger>
 
       <NativeTabs.Trigger name="profile">

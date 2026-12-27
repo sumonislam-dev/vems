@@ -327,6 +327,23 @@ it('sends each approver one notification for the whole import, not one per trip'
         ->and($importer->notifications()->count())->toBe(0);
 });
 
+it('gives a department head who gets one trip of the import that trip\'s id', function () {
+    seedTripImportPermissions();
+    Permission::firstOrCreate(['name' => 'approve-department-trips', 'guard_name' => 'web']);
+    $importer = tripImporter();
+    $head = tripImporter(['view-trips', 'approve-department-trips']);
+    $accounts = Department::create(['name' => 'Accounts', 'code' => 'ACC', 'is_active' => true, 'head_id' => $head->id]);
+
+    $this->actingAs($importer)->post(route('trips.import'), ['file' => tripImportFile([
+        tripImportRow(['department_code' => 'ACC']), tripImportRow(),
+    ])])->assertSessionHas('success');
+
+    $trip = Trip::where('department_id', $accounts->id)->sole();
+
+    expect($head->notifications()->sole()->data)
+        ->toMatchArray(['type' => 'trip_requested', 'trip_id' => $trip->id]);
+});
+
 // --- template and permissions -----------------------------------------------
 
 it('downloads a template whose first sheet has the import columns and no rows', function () {

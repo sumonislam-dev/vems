@@ -90,7 +90,9 @@ class TripNotifier
                 ? route('trips.show', $userTrips[0])
                 : route('trips.index', ['filters' => ['status' => ['pending']]]);
 
-            $user->notify(new AlertNotification('trip_requested', $message, $url));
+            // One trip: its id lets the mobile app open it from the notification
+            $context = $count === 1 ? ['trip_id' => $userTrips[0]->id] : [];
+            $user->notify(new AlertNotification('trip_requested', $message, $url, $context));
         }
     }
 

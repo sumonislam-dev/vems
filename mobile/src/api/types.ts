@@ -220,3 +220,21 @@ export type Complaint = {
   closed_at: string | null;
   created_at: string | null;
 };
+
+/**
+ * One in-app notification, the same as the web's bell. `type` says what
+ * happened (trip_status_updated, trip_vehicle_assigned, complaint_submitted,
+ * document_expiry, ...); `payload` holds the ids that open a screen.
+ */
+export type AppNotification = {
+  id: string;
+  type: string | null;
+  message: string | null;
+  payload: {
+    trip_id?: number;
+    complaint_id?: number;
+    [key: string]: unknown;
+  };
+  read_at: string | null;
+  created_at: string | null;
+};
