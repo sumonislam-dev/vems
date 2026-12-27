@@ -14,6 +14,7 @@ import { TripList } from '@/components/trip-list';
 import { Card } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { humanize } from '@/lib/format';
+import { UpdateBanner } from '@/updates/app-updates';
 
 /**
  * Today: a greeting, today's attendance, trip requests waiting for the
@@ -33,6 +34,7 @@ export default function HomeScreen() {
       <ThemedText themeColor="textSecondary">
         {[roles.map(humanize).join(', '), user?.department?.name].filter(Boolean).join(' · ')}
       </ThemedText>
+      <UpdateBanner />
       {showAttendance ? <AttendanceCard /> : null}
       {showApprovals ? <ApprovalsCard /> : null}
       {can(['view-trips', 'view-own-trips']) ? (

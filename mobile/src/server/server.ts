@@ -13,8 +13,14 @@ import { create } from 'zustand';
  *
  * Development reads EXPO_PUBLIC_API_URL from mobile/.env (restart the
  * bundler after changing it). Read with static dot notation so Expo inlines it.
+ *
+ * Release builds fall back to RELEASE_SERVER when the variable is missing:
+ * `eas update` doesn't read eas.json's `env`, so an over-the-air update
+ * published without it must not leave phones without a server.
  */
-export const BUILT_IN_SERVER = cleanBuiltIn(process.env.EXPO_PUBLIC_API_URL);
+const RELEASE_SERVER = 'https://vems.rsc-bd.org';
+
+export const BUILT_IN_SERVER = cleanBuiltIn(process.env.EXPO_PUBLIC_API_URL) ?? (__DEV__ ? null : RELEASE_SERVER);
 
 const STORAGE_KEY = 'vems.server';
 

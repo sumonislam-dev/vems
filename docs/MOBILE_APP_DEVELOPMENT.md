@@ -308,10 +308,10 @@ Tested in airplane mode on the Android emulator (2026-12-27), on a throwaway tri
 ```bash
 eas build --profile preview --platform android      # tester APK
 eas build --profile production --platform android   # Play Store AAB
-eas update --branch production                      # JavaScript-only fix, no store review
+eas update --channel production --environment production -m "..."   # JavaScript-only fix, no store review
 ```
 
-Native changes (new native packages, permissions, app icon) need a new store build. JavaScript and asset changes can go out with `eas update`.
+Native changes (new native packages, permissions, app icon) need a new store build. JavaScript and asset changes can go out with `eas update`. `expo-updates` is installed (2026-12-27): `runtimeVersion` uses the `fingerprint` policy, `preview` and `production` builds have their own channel, and the app checks at every cold start and when it comes back to the front (at most every 4 hours), then offers **Restart now** on Home once an update is downloaded (`src/updates/app-updates.tsx`). It stays switched off until `eas update:configure` adds `updates.url`. `eas update` reads EAS environment variables, not `eas.json`'s `env`, so `EXPO_PUBLIC_API_URL` must also be an EAS environment variable (release builds fall back to `https://vems.rsc-bd.org`). Setup and publishing: "Over-the-air updates" in `mobile/README.md`.
 
 ### Before the first release
 

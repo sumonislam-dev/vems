@@ -8,6 +8,7 @@ import { useAuth } from '@/auth/store';
 import { OfflineScreen } from '@/components/offline-screen';
 import { usePushNotifications } from '@/push/use-push';
 import { useQueueSync } from '@/queue/use-queue-sync';
+import { useUpdateChecks } from '@/updates/app-updates';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -36,6 +37,8 @@ function RootNavigator() {
   useQueueSync(status === 'signedIn' ? userId : undefined);
   // Register for pushes and open a tapped push's screen (not in Expo Go)
   usePushNotifications(status === 'signedIn' ? userId : undefined);
+  // Download over-the-air updates when the app comes back (not in development)
+  useUpdateChecks();
 
   useEffect(() => {
     void restore();

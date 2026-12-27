@@ -12,6 +12,7 @@ import { humanize } from '@/lib/format';
 import { turnOnPush, usePushStatus, type PushStatus } from '@/push/push';
 import { usePassengerQueue } from '@/queue/passenger-queue';
 import { serverLabel, useServer } from '@/server/server';
+import { updateLabel } from '@/updates/app-updates';
 
 const PUSH_TEXT: Record<PushStatus, string> = {
   on: 'On. You get trip and complaint updates on this phone.',
@@ -108,7 +109,9 @@ export default function ProfileScreen() {
           <PushCard />
           <Button title="Log out" variant="danger" onPress={confirmSignOut} loading={signingOut} />
           <ThemedText type="small" themeColor="textSecondary" style={styles.footer}>
-            VEMS {Application.nativeApplicationVersion ?? 'dev'} · {serverLabel(server)}
+            {['VEMS ' + (Application.nativeApplicationVersion ?? 'dev'), updateLabel(), serverLabel(server)]
+              .filter(Boolean)
+              .join(' · ')}
           </ThemedText>
         </ScrollView>
       </SafeAreaView>

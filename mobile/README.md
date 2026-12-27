@@ -32,6 +32,7 @@ php artisan serve --host=0.0.0.0 --port=8000
   with `npx expo start --tunnel`.
 
 Restart Expo with `npx expo start -c` after changing `.env` (it reads the file at start-up).
+In development a failed request also logs the real error in the Expo terminal.
 
 ## Server address
 
@@ -42,7 +43,9 @@ The app finds the server in this order:
 2. The address built into the app: `EXPO_PUBLIC_API_URL`, from `mobile/.env` in development
    and from the build profile in `eas.json` for EAS builds (`preview` and `production`:
    `https://vems.rsc-bd.org`). EAS doesn't upload `.env`, since it is gitignored.
-3. None: the login screen asks for it.
+3. Release builds without the variable (for example an update published without it) use
+   `https://vems.rsc-bd.org` (`RELEASE_SERVER` in `src/server/server.ts`).
+4. None (development only): the login screen asks for it.
 
 An address is checked with `GET /api/v1/ping` before it is saved, and release builds accept
 `https://` only (Android release builds refuse plain http anyway). Changing the server drops
@@ -50,9 +53,45 @@ passenger actions not yet sent to the old one, after a warning. The server only 
 while logged out; Profile shows which one is in use.
 
 Moving VEMS to another machine needs no app change: point `vems.rsc-bd.org` at it in DNS. Only
-a new domain needs a new build (or, once `expo-updates` is added, an update published with the
-new `EXPO_PUBLIC_API_URL`); keep the old domain serving the API until phones have updated.
-In development a failed request also logs the real error in the Expo terminal.
+a new domain needs a new build or an over-the-air update (below), with the new address in
+`RELEASE_SERVER` (`src/server/server.ts`), `eas.json` and the EAS environment variables; keep the
+old domain serving the API until phones have updated.
+
+## Over-the-air updates
+
+JavaScript and image changes reach installed apps without the Play Store, through `expo-updates`
+and EAS Update. Native changes (a new native package, a permission, the icon) still need a new
+build.
+
+- The app checks at every cold start and downloads in the background; the update runs from the
+  next cold start. It also checks when it comes back to the front, at most every 4 hours. Once an
+  update is downloaded, Home shows "A new version of the app is ready" with **Restart now**; the
+  app never restarts by itself, so nobody loses a half-filled form. Profile shows which update is
+  running. (`src/updates/app-updates.tsx`; nothing runs in development or Expo Go.)
+- `runtimeVersion` uses the `fingerprint` policy: an update only reaches builds with the same
+  native code, and the runtime version changes by itself when native code changes.
+- `preview` builds take updates from the `preview` channel, `production` builds from `production`
+  (`eas.json`).
+
+One-time setup (with the Expo account from the push setup):
+
+1. `npx eas-cli@latest update:configure` adds `updates.url` (and the project id) to `app.json`.
+   Until then `expo-updates` stays switched off.
+2. `eas update` doesn't read `eas.json`'s `env`, so store the server address as an EAS
+   environment variable too:
+   `npx eas-cli@latest env:create --name EXPO_PUBLIC_API_URL --value https://vems.rsc-bd.org --environment preview --environment production --visibility plaintext`.
+   (Release builds fall back to `https://vems.rsc-bd.org` in `src/server/server.ts` anyway.)
+3. Make a new build: only builds made after step 1 receive updates.
+
+Publish to the pilot phones first, then to everyone:
+
+```bash
+npx eas-cli@latest update --channel preview --environment preview -m "Fix the trip list"
+npx eas-cli@latest update --channel production --environment production -m "Fix the trip list"
+```
+
+To test: install a preview APK, publish a small change to `preview`, then close and reopen the
+app. It downloads on one launch and runs the update on the next, or shows the banner on Home.
 
 Expo Go runs everything except push notifications: Expo Go can't receive them, so the app
 skips push there (Profile says so). Pushes need the installed app, a development build.
