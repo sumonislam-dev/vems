@@ -6,6 +6,7 @@ import { useColorScheme } from 'react-native';
 import { queryClient } from '@/api/query-client';
 import { useAuth } from '@/auth/store';
 import { OfflineScreen } from '@/components/offline-screen';
+import { useQueueSync } from '@/queue/use-queue-sync';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -28,6 +29,10 @@ export default function RootLayout() {
 function RootNavigator() {
   const status = useAuth((state) => state.status);
   const restore = useAuth((state) => state.restore);
+  const userId = useAuth((state) => state.user?.id);
+
+  // Send passenger check-ins saved while offline, whenever possible
+  useQueueSync(status === 'signedIn' ? userId : undefined);
 
   useEffect(() => {
     void restore();

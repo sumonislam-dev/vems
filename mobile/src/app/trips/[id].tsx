@@ -8,6 +8,7 @@ import { getTrip, tripQueryKey } from '@/api/endpoints/trips';
 import type { TripDetail } from '@/api/types';
 import { PassengerList } from '@/components/passenger-list';
 import { SuccessBanner } from '@/components/success-banner';
+import { SyncFailures } from '@/components/sync-failures';
 import { TripActions } from '@/components/trip-actions';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -18,7 +19,8 @@ import { formatDate, formatTimeRange, formatTimestamp, humanize } from '@/lib/fo
 
 /**
  * One trip: when and where, the buttons this user may press (start,
- * complete; from `trip.actions`), vehicle and driver, details, passengers.
+ * complete; from `trip.actions`), vehicle and driver, details, and the
+ * passengers with check-in / check-out / no-show while it is in progress.
  */
 export default function TripScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -55,6 +57,8 @@ export default function TripScreen() {
     );
   }
 
+  const recording = trip.actions.can_record_passengers || trip.actions.can_check_in_self;
+
   return (
     <ThemedView style={styles.container}>
       <Stack.Screen options={{ title: trip.trip_number }} />
@@ -66,20 +70,28 @@ export default function TripScreen() {
         }>
         <Summary trip={trip} />
         <TripActions trip={trip} onSuccess={(message) => setNotice({ id: Date.now(), message })} />
+        <SyncFailures tripId={trip.id} />
+        {/* While passengers are being checked in, they come first */}
+        {recording ? <Passengers trip={trip} /> : null}
         <VehicleCard trip={trip} />
         <Details trip={trip} />
-
-        <ThemedText type="smallBold" style={styles.sectionTitle}>
-          Passengers ({trip.passengers.length})
-        </ThemedText>
-        <PassengerList
-          passengers={trip.passengers}
-          myPassengerId={trip.actions.my_passenger_id}
-          tripDate={trip.scheduled_date}
-        />
+        {recording ? null : <Passengers trip={trip} />}
       </ScrollView>
       {notice ? <SuccessBanner key={notice.id} message={notice.message} onHide={hideNotice} /> : null}
     </ThemedView>
+  );
+}
+
+function Passengers({ trip }: { trip: TripDetail }) {
+  const onBoard = trip.passengers.filter((passenger) => passenger.status === 'boarded').length;
+
+  return (
+    <>
+      <ThemedText type="smallBold" style={styles.sectionTitle}>
+        Passengers ({trip.passengers.length}){onBoard > 0 ? ` · ${onBoard} on board` : ''}
+      </ThemedText>
+      <PassengerList trip={trip} />
+    </>
   );
 }
 

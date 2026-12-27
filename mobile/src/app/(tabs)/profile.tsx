@@ -8,6 +8,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Button, Card } from '@/components/ui';
 import { API_URL } from '@/config';
+import { usePassengerQueue } from '@/queue/passenger-queue';
 import { Spacing } from '@/constants/theme';
 import { humanize } from '@/lib/format';
 
@@ -17,19 +18,26 @@ export default function ProfileScreen() {
   const roles = useAuth((state) => state.roles);
   const signOut = useAuth((state) => state.signOut);
   const [signingOut, setSigningOut] = useState(false);
+  const unsynced = usePassengerQueue((state) => state.items.filter((item) => item.userId === user?.id).length);
 
   const confirmSignOut = () =>
-    Alert.alert('Log out?', 'You will need your password to log in again.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Log out',
-        style: 'destructive',
-        onPress: async () => {
-          setSigningOut(true);
-          await signOut();
+    Alert.alert(
+      'Log out?',
+      unsynced > 0
+        ? `${unsynced === 1 ? '1 passenger update has' : `${unsynced} passenger updates have`} not been sent yet (no connection) and will be lost. You will need your password to log in again.`
+        : 'You will need your password to log in again.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Log out',
+          style: 'destructive',
+          onPress: async () => {
+            setSigningOut(true);
+            await signOut();
+          },
         },
-      },
-    ]);
+      ],
+    );
 
   const rows: [string, string | null | undefined][] = [
     ['Employee ID', user?.employee_id],

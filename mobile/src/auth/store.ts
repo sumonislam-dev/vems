@@ -6,6 +6,7 @@ import { ApiError, setApiToken, setUnauthorizedHandler } from '@/api/client';
 import * as authApi from '@/api/endpoints/auth';
 import { queryClient } from '@/api/query-client';
 import type { Profile, User } from '@/api/types';
+import { clearQueueFor } from '@/queue/passenger-queue';
 
 /**
  * Who is logged in. The token lives only in the encrypted SecureStore (never
@@ -68,8 +69,15 @@ export const useAuth = create<AuthState>((set, get) => ({
     set({ status: 'signedIn', ...profileState(response) });
   },
 
-  /** Log out on the server too, so this phone's token (and push) stops working */
+  /**
+   * Log out on the server too, so this phone's token (and push) stops
+   * working. Passenger actions still waiting to sync are dropped (the
+   * profile screen warns first). An expired login (clearSession) keeps
+   * them, to send once the same user logs in again.
+   */
   signOut: async () => {
+    const userId = get().user?.id;
+    if (userId !== undefined) clearQueueFor(userId);
     try {
       await authApi.logout();
     } catch {

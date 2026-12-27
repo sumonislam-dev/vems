@@ -14,7 +14,9 @@ import { blankToUndefined, fieldError, FormError, FormSheet } from '@/components
 import { ThemedText } from '@/components/themed-text';
 import { Button, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { formatTimestamp } from '@/lib/format';
+import { usePassengerQueue } from '@/queue/passenger-queue';
 
 type Sheet = 'start' | 'complete' | null;
 
@@ -136,7 +138,10 @@ function CompleteTripSheet({ trip, onClose, onDone }: SheetProps) {
     other_costs: '',
     notes: '',
   });
+  const theme = useTheme();
   const onBoard = trip.passengers.filter((passenger) => passenger.status === 'boarded').length;
+  // Check-ins/outs tapped offline and not sent yet would be refused once the trip is completed
+  const unsynced = usePassengerQueue((state) => state.items.filter((item) => item.tripId === trip.id).length);
   const mutation = useTripAction<CompleteTripInput>(
     trip,
     completeTrip,
@@ -159,6 +164,12 @@ function CompleteTripSheet({ trip, onClose, onDone }: SheetProps) {
       description={`${trip.trip_number}. Record the odometer reading and any costs. All fields are optional.`}
       onClose={onClose}
       busy={mutation.isPending}>
+      {unsynced > 0 ? (
+        <ThemedText type="smallBold" style={{ color: theme.danger }}>
+          {unsynced === 1 ? '1 passenger update has' : `${unsynced} passenger updates have`} not been sent yet. Wait until
+          they are sent before completing the trip, or they will be refused.
+        </ThemedText>
+      ) : null}
       {onBoard > 0 ? (
         <ThemedText type="small">
           {onBoard === 1 ? '1 passenger is' : `${onBoard} passengers are`} still on board and will be marked as dropped off.
