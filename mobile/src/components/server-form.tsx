@@ -72,10 +72,12 @@ export function ServerForm({ onDone, onCancel }: Props) {
 
   return (
     <View style={styles.form}>
-      <ThemedText type="subtitle">Connect to VEMS</ThemedText>
-      <ThemedText themeColor="textSecondary">
-        Enter your VEMS server address. Your transport office can tell you what it is.
-      </ThemedText>
+      <View style={styles.intro}>
+        <ThemedText style={styles.heading}>Connect to VEMS</ThemedText>
+        <ThemedText themeColor="textSecondary">
+          Enter your VEMS server address. Your transport office can tell you what it is.
+        </ThemedText>
+      </View>
 
       <TextField
         label="Server address"
@@ -134,4 +136,6 @@ function confirmDroppingQueue(): Promise<boolean> {
 
 const styles = StyleSheet.create({
   form: { gap: Spacing.three },
+  intro: { gap: Spacing.one },
+  heading: { fontSize: 24, lineHeight: 32, fontWeight: 700 },
 });
