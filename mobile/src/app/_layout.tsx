@@ -6,6 +6,7 @@ import { useColorScheme } from 'react-native';
 import { queryClient } from '@/api/query-client';
 import { useAuth } from '@/auth/store';
 import { OfflineScreen } from '@/components/offline-screen';
+import { usePushNotifications } from '@/push/use-push';
 import { useQueueSync } from '@/queue/use-queue-sync';
 
 SplashScreen.preventAutoHideAsync();
@@ -33,6 +34,8 @@ function RootNavigator() {
 
   // Send passenger check-ins saved while offline, whenever possible
   useQueueSync(status === 'signedIn' ? userId : undefined);
+  // Register for pushes and open a tapped push's screen (not in Expo Go)
+  usePushNotifications(status === 'signedIn' ? userId : undefined);
 
   useEffect(() => {
     void restore();

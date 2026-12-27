@@ -8,11 +8,49 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Button, Card } from '@/components/ui';
 import { API_URL } from '@/config';
-import { usePassengerQueue } from '@/queue/passenger-queue';
 import { Spacing } from '@/constants/theme';
 import { humanize } from '@/lib/format';
+import { turnOnPush, usePushStatus, type PushStatus } from '@/push/push';
+import { usePassengerQueue } from '@/queue/passenger-queue';
 
-/** Who is logged in, and log out */
+const PUSH_TEXT: Record<PushStatus, string> = {
+  on: 'On. You get trip and complaint updates on this phone.',
+  undetermined: 'Off. Turn them on to hear about approvals, vehicles and cancellations.',
+  denied: 'Off. Turn them on in the phone settings for VEMS.',
+  error: "Couldn't turn them on. The app tries again the next time it opens.",
+  unconfigured: 'Not set up in this build of the app yet.',
+  unavailable: 'Only in the installed app, not in Expo Go.',
+};
+
+/** Push notifications on this phone, with a way to turn them on */
+function PushCard() {
+  const { status } = usePushStatus();
+  const [busy, setBusy] = useState(false);
+  const canTurnOn = status === 'undetermined' || status === 'denied';
+
+  return (
+    <Card>
+      <ThemedText type="smallBold">Notifications on this phone</ThemedText>
+      <ThemedText type="small" themeColor="textSecondary">
+        {PUSH_TEXT[status]}
+      </ThemedText>
+      {canTurnOn ? (
+        <Button
+          title={status === 'denied' ? 'Open settings' : 'Turn on'}
+          variant="secondary"
+          loading={busy}
+          onPress={async () => {
+            setBusy(true);
+            await turnOnPush();
+            setBusy(false);
+          }}
+        />
+      ) : null}
+    </Card>
+  );
+}
+
+/** Who is logged in, notifications on this phone, and log out */
 export default function ProfileScreen() {
   const user = useAuth((state) => state.user);
   const roles = useAuth((state) => state.roles);
@@ -66,6 +104,7 @@ export default function ProfileScreen() {
                 </View>
               ))}
           </Card>
+          <PushCard />
           <Button title="Log out" variant="danger" onPress={confirmSignOut} loading={signingOut} />
           <ThemedText type="small" themeColor="textSecondary" style={styles.footer}>
             VEMS {Application.nativeApplicationVersion ?? 'dev'} · {API_URL || 'no API address set'}

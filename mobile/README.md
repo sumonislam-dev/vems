@@ -34,8 +34,31 @@ php artisan serve --host=0.0.0.0 --port=8000
 Restart Expo with `npx expo start -c` after changing `.env` (it reads the file at start-up).
 In development a failed request also logs the real error in the Expo terminal.
 
-Expo Go is enough for now;
-push notifications will need a development build (`eas build --profile development`).
+Expo Go runs everything except push notifications: Expo Go can't receive them, so the app
+skips push there (Profile says so). Pushes need the installed app, a development build.
+
+## Push notifications (one-time setup)
+
+The code is in `src/push/`; the server side is `POST /api/v1/devices` and `ExpoPushChannel`.
+To make pushes work:
+
+1. Choose the Android package name and iOS bundle id, and set `android.package` and
+   `ios.bundleIdentifier` in `app.json`. They can't change once the app is on Google Play.
+2. `npx eas-cli@latest login`, then `npx eas-cli@latest init` in `mobile/`. This writes
+   `extra.eas.projectId` into `app.json`; without it Profile says "Not set up in this build".
+3. Firebase: create a project, add an Android app with the same package name, download
+   `google-services.json` into `mobile/` and set `"android": { "googleServicesFile":
+   "./google-services.json" }`.
+4. Firebase project settings, Service accounts: generate a private key (keep it out of git)
+   and upload it with `npx eas-cli@latest credentials` (Android, Google Service Account,
+   FCM V1).
+5. `npx expo install expo-dev-client`, then build:
+   `npx eas-cli@latest build --profile development --platform android` (or
+   `npx expo run:android` with Android Studio). Install it on a phone, or on an emulator
+   with Google Play.
+6. On the server: `PUSH_ENABLED=true` and a running queue worker (pushes go out from the
+   queue). Test a push from https://expo.dev/notifications with the token in
+   `device_tokens`.
 
 ## Checks
 
