@@ -1,11 +1,14 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { TripScope } from '@/api/endpoints/trips';
+import { useCan } from '@/auth/can';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { TripList } from '@/components/trip-list';
+import { Button } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -14,10 +17,11 @@ const SCOPES: { value: TripScope; label: string }[] = [
   { value: 'history', label: 'History' },
 ];
 
-/** Trips not started yet, and finished ones (today's are on Home) */
+/** Trips not started yet, and finished ones (today's are on Home); requesting a new one */
 export default function TripsScreen() {
   const theme = useTheme();
   const [scope, setScope] = useState<TripScope>('upcoming');
+  const can = useCan();
 
   return (
     <ThemedView style={styles.container}>
@@ -39,6 +43,11 @@ export default function TripsScreen() {
             );
           })}
         </View>
+        {can('create-trips') ? (
+          <View style={styles.request}>
+            <Button title="Request a trip" onPress={() => router.push('/trips/new')} />
+          </View>
+        ) : null}
         <TripList key={scope} scope={scope} />
       </SafeAreaView>
     </ThemedView>
@@ -54,6 +63,7 @@ const styles = StyleSheet.create({
     padding: Spacing.one,
     borderRadius: Spacing.three,
   },
+  request: { marginHorizontal: Spacing.three, marginTop: Spacing.three },
   segment: {
     flex: 1,
     alignItems: 'center',

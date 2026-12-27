@@ -28,6 +28,9 @@ export function FormSheet({ title, description, onClose, busy = false, children 
       visible
       animationType="slide"
       presentationStyle="pageSheet"
+      // On Android the sheet covers the whole screen; the safe area keeps content clear of the bars
+      statusBarTranslucent
+      navigationBarTranslucent
       onRequestClose={() => {
         if (!busy) onClose();
       }}>

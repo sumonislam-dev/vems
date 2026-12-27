@@ -23,7 +23,7 @@ import { formatDate, formatTimeRange, formatTimestamp, humanize } from '@/lib/fo
  * passengers with check-in / check-out / no-show while it is in progress.
  */
 export default function TripScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, notice: arrivedWith } = useLocalSearchParams<{ id: string; notice?: string }>();
   const theme = useTheme();
   const query = useQuery({ queryKey: tripQueryKey(id), queryFn: () => getTrip(id) });
   const trip = query.data;
@@ -34,8 +34,10 @@ export default function TripScreen() {
     await query.refetch();
     setPulling(false);
   };
-  // The confirmation after start / complete; the id restarts the banner for a new one
-  const [notice, setNotice] = useState<{ id: number; message: string } | null>(null);
+  // The confirmation after start / complete (or a new request); the id restarts the banner for a new one
+  const [notice, setNotice] = useState<{ id: number; message: string } | null>(() =>
+    arrivedWith === 'requested' ? { id: 0, message: 'Trip requested. It is waiting for approval.' } : null,
+  );
   const hideNotice = useCallback(() => setNotice(null), []);
 
   if (!trip) {
