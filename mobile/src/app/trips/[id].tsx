@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ApiError } from '@/api/client';
 import { getTrip, tripQueryKey } from '@/api/endpoints/trips';
 import type { TripDetail } from '@/api/types';
 import { PassengerList } from '@/components/passenger-list';
+import { SuccessBanner } from '@/components/success-banner';
 import { TripActions } from '@/components/trip-actions';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -31,6 +32,9 @@ export default function TripScreen() {
     await query.refetch();
     setPulling(false);
   };
+  // The confirmation after start / complete; the id restarts the banner for a new one
+  const [notice, setNotice] = useState<{ id: number; message: string } | null>(null);
+  const hideNotice = useCallback(() => setNotice(null), []);
 
   if (!trip) {
     const notFound = query.error instanceof ApiError && query.error.status === 404;
@@ -61,7 +65,7 @@ export default function TripScreen() {
           <RefreshControl refreshing={pulling} onRefresh={() => void pull()} tintColor={theme.primary} />
         }>
         <Summary trip={trip} />
-        <TripActions trip={trip} />
+        <TripActions trip={trip} onSuccess={(message) => setNotice({ id: Date.now(), message })} />
         <VehicleCard trip={trip} />
         <Details trip={trip} />
 
@@ -74,6 +78,7 @@ export default function TripScreen() {
           tripDate={trip.scheduled_date}
         />
       </ScrollView>
+      {notice ? <SuccessBanner key={notice.id} message={notice.message} onHide={hideNotice} /> : null}
     </ThemedView>
   );
 }

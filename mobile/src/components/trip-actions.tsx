@@ -14,17 +14,28 @@ import { blankToUndefined, fieldError, FormError, FormSheet } from '@/components
 import { ThemedText } from '@/components/themed-text';
 import { Button, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
+import { formatTimestamp } from '@/lib/format';
 
 type Sheet = 'start' | 'complete' | null;
+
+type Props = {
+  trip: TripDetail;
+  /** Called with a confirmation to show ("Trip started at 08:42") */
+  onSuccess: (message: string) => void;
+};
 
 /**
  * Start / Complete for the driver (or staff with edit-trips). Shown from
  * the server's `actions` flags; the server checks again when pressed and
  * its message is shown if it refuses.
  */
-export function TripActions({ trip }: { trip: TripDetail }) {
+export function TripActions({ trip, onSuccess }: Props) {
   const [sheet, setSheet] = useState<Sheet>(null);
   const close = () => setSheet(null);
+  const done = (message: string) => {
+    setSheet(null);
+    onSuccess(message);
+  };
 
   return (
     <>
@@ -36,18 +47,26 @@ export function TripActions({ trip }: { trip: TripDetail }) {
       ) : null}
 
       {/* Kept outside the flags: a refresh after an error mustn't pull the form away */}
-      {sheet === 'start' ? <StartTripSheet trip={trip} onClose={close} /> : null}
-      {sheet === 'complete' ? <CompleteTripSheet trip={trip} onClose={close} /> : null}
+      {sheet === 'start' ? <StartTripSheet trip={trip} onClose={close} onDone={done} /> : null}
+      {sheet === 'complete' ? <CompleteTripSheet trip={trip} onClose={close} onDone={done} /> : null}
     </>
   );
 }
 
+type SheetProps = { trip: TripDetail; onClose: () => void; onDone: (message: string) => void };
+
 /**
  * Saves, then puts the returned trip straight into the cache (the screen
- * updates without a reload) and refreshes the lists. On any error the trip
- * is reloaded too, in case it was already started or completed elsewhere.
+ * updates without a reload), refreshes the lists and reports the
+ * confirmation. On any error the trip is reloaded too, in case it was
+ * already started or completed elsewhere.
  */
-function useTripAction<Input>(trip: TripDetail, action: (id: number, input: Input) => Promise<TripDetail>, onDone: () => void) {
+function useTripAction<Input>(
+  trip: TripDetail,
+  action: (id: number, input: Input) => Promise<TripDetail>,
+  confirmation: (updated: TripDetail) => string,
+  onDone: (message: string) => void,
+) {
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -55,7 +74,7 @@ function useTripAction<Input>(trip: TripDetail, action: (id: number, input: Inpu
     onSuccess: (updated) => {
       queryClient.setQueryData(tripQueryKey(trip.id), updated);
       void queryClient.invalidateQueries({ queryKey: ['trips'] });
-      onDone();
+      onDone(confirmation(updated));
     },
     onError: () => {
       void queryClient.invalidateQueries({ queryKey: tripQueryKey(trip.id) });
@@ -63,9 +82,24 @@ function useTripAction<Input>(trip: TripDetail, action: (id: number, input: Inpu
   });
 }
 
-function StartTripSheet({ trip, onClose }: { trip: TripDetail; onClose: () => void }) {
+/** "Trip started at 08:42", with the time the server recorded */
+function startedMessage(updated: TripDetail): string {
+  const at = formatTimestamp(updated.actual_start_time, updated.scheduled_date);
+
+  return at ? `Trip started at ${at}.` : 'Trip started.';
+}
+
+/** "Trip completed at 14:32. 7 passengers dropped off." */
+function completedMessage(updated: TripDetail, droppedOff: number): string {
+  const at = formatTimestamp(updated.actual_end_time, updated.scheduled_date);
+  const dropped = droppedOff === 1 ? ' 1 passenger dropped off.' : droppedOff > 1 ? ` ${droppedOff} passengers dropped off.` : '';
+
+  return `${at ? `Trip completed at ${at}.` : 'Trip completed.'}${dropped}`;
+}
+
+function StartTripSheet({ trip, onClose, onDone }: SheetProps) {
   const [odometer, setOdometer] = useState('');
-  const mutation = useTripAction<StartTripInput>(trip, startTrip, onClose);
+  const mutation = useTripAction<StartTripInput>(trip, startTrip, startedMessage, onDone);
 
   return (
     <FormSheet
@@ -94,7 +128,7 @@ function StartTripSheet({ trip, onClose }: { trip: TripDetail; onClose: () => vo
 
 const COMPLETE_FIELDS = ['odometer_end', 'fuel_consumed', 'fuel_cost', 'other_costs', 'notes'] as const;
 
-function CompleteTripSheet({ trip, onClose }: { trip: TripDetail; onClose: () => void }) {
+function CompleteTripSheet({ trip, onClose, onDone }: SheetProps) {
   const [form, setForm] = useState<Record<(typeof COMPLETE_FIELDS)[number], string>>({
     odometer_end: '',
     fuel_consumed: '',
@@ -102,8 +136,13 @@ function CompleteTripSheet({ trip, onClose }: { trip: TripDetail; onClose: () =>
     other_costs: '',
     notes: '',
   });
-  const mutation = useTripAction<CompleteTripInput>(trip, completeTrip, onClose);
   const onBoard = trip.passengers.filter((passenger) => passenger.status === 'boarded').length;
+  const mutation = useTripAction<CompleteTripInput>(
+    trip,
+    completeTrip,
+    (updated) => completedMessage(updated, onBoard),
+    onDone,
+  );
   const set = (field: keyof typeof form) => (value: string) => setForm((current) => ({ ...current, [field]: value }));
 
   const submit = () => {

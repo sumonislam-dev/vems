@@ -16,6 +16,8 @@ export const Colors = {
     primary: '#208AEF',
     onPrimary: '#ffffff',
     danger: '#D92D20',
+    success: '#067647',
+    successBackground: '#DCFAE6',
     border: '#E0E1E6',
   },
   dark: {
@@ -27,6 +29,8 @@ export const Colors = {
     primary: '#4BA3F5',
     onPrimary: '#000000',
     danger: '#F97066',
+    success: '#75E0A7',
+    successBackground: '#053321',
     border: '#2E3135',
   },
 } as const;
