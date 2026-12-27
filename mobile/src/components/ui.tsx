@@ -105,6 +105,9 @@ const STATUS_COLORS: Record<string, string> = {
   completed: '#344054',
   rejected: '#B42318',
   cancelled: '#667085',
+  // passenger statuses (pending and completed shared with trips)
+  boarded: '#175CD3',
+  no_show: '#B42318',
 };
 
 export function StatusBadge({ status, label }: { status: string; label: ReactNode }) {

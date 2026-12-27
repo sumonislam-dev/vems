@@ -1,0 +1,170 @@
+import { useQuery } from '@tanstack/react-query';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+
+import { ApiError } from '@/api/client';
+import { getTrip } from '@/api/endpoints/trips';
+import type { TripDetail } from '@/api/types';
+import { PassengerList } from '@/components/passenger-list';
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { Card, Loading, Message, StatusBadge } from '@/components/ui';
+import { Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { formatDate, formatTimeRange, formatTimestamp, humanize } from '@/lib/format';
+
+/**
+ * One trip: when and where, vehicle and driver, details, and the passengers.
+ * The buttons (start, complete, check-in) come from `trip.actions` and are
+ * added in the next steps.
+ */
+export default function TripScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const theme = useTheme();
+  const query = useQuery({ queryKey: ['trip', id], queryFn: () => getTrip(id) });
+  const trip = query.data;
+
+  if (!trip) {
+    const notFound = query.error instanceof ApiError && query.error.status === 404;
+
+    return (
+      <ThemedView style={styles.container}>
+        <Stack.Screen options={{ title: 'Trip' }} />
+        {query.isError ? (
+          <Message
+            tone="error"
+            text={notFound ? "This trip doesn't exist or you can't see it." : query.error.message}
+            onRetry={notFound ? undefined : () => void query.refetch()}
+          />
+        ) : (
+          <Loading />
+        )}
+      </ThemedView>
+    );
+  }
+
+  return (
+    <ThemedView style={styles.container}>
+      <Stack.Screen options={{ title: trip.trip_number }} />
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={query.isRefetching}
+            onRefresh={() => void query.refetch()}
+            tintColor={theme.primary}
+          />
+        }>
+        <Summary trip={trip} />
+        <VehicleCard trip={trip} />
+        <Details trip={trip} />
+
+        <ThemedText type="smallBold" style={styles.sectionTitle}>
+          Passengers ({trip.passengers.length})
+        </ThemedText>
+        <PassengerList
+          passengers={trip.passengers}
+          myPassengerId={trip.actions.my_passenger_id}
+          tripDate={trip.scheduled_date}
+        />
+      </ScrollView>
+    </ThemedView>
+  );
+}
+
+/** Status, when, and from where to where */
+function Summary({ trip }: { trip: TripDetail }) {
+  const route = [trip.start_location, trip.end_location].filter(Boolean).join(' → ');
+
+  return (
+    <Card>
+      <View style={styles.row}>
+        <StatusBadge status={trip.status} label={humanize(trip.status)} />
+        {trip.trip_type ? (
+          <ThemedText type="small" themeColor="textSecondary">
+            {humanize(trip.trip_type)}
+          </ThemedText>
+        ) : null}
+      </View>
+      <ThemedText type="smallBold">{formatDate(trip.scheduled_date)}</ThemedText>
+      <ThemedText>{formatTimeRange(trip.scheduled_start_time, trip.scheduled_end_time) || 'No time set'}</ThemedText>
+      {route ? <ThemedText>{route}</ThemedText> : null}
+      {trip.actual_start_time ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          Started {formatTimestamp(trip.actual_start_time, trip.scheduled_date)}
+          {trip.actual_end_time ? ` · Finished ${formatTimestamp(trip.actual_end_time, trip.scheduled_date)}` : ''}
+        </ThemedText>
+      ) : null}
+    </Card>
+  );
+}
+
+function VehicleCard({ trip }: { trip: TripDetail }) {
+  return (
+    <Card>
+      <ThemedText type="smallBold">Vehicle</ThemedText>
+      {trip.vehicle ? (
+        <>
+          <ThemedText>
+            {trip.vehicle.registration_number}
+            {trip.vehicle.name ? ` · ${trip.vehicle.name}` : ''}
+          </ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            Driver: {trip.driver?.name ?? 'Not assigned'}
+          </ThemedText>
+        </>
+      ) : (
+        <ThemedText themeColor="textSecondary">Not assigned yet. Logistics will assign one.</ThemedText>
+      )}
+    </Card>
+  );
+}
+
+/** The rest, only the rows that have a value */
+function Details({ trip }: { trip: TripDetail }) {
+  const odometer = [trip.odometer_start, trip.odometer_end].filter((value) => value !== null).map(formatKm);
+  const candidates: [string, string | null | undefined][] = [
+    ['Route', trip.route?.name],
+    ['Department', trip.department?.name],
+    ['Requested by', trip.requester?.name],
+    ['Schedule', humanize(trip.schedule_type)],
+    ['Odometer', odometer.length ? `${odometer.join(' → ')} km` : null],
+    ['Notes', trip.description],
+  ];
+  const rows = candidates.filter((row): row is [string, string] => Boolean(row[1]));
+
+  if (rows.length === 0) return null;
+
+  return (
+    <Card>
+      {rows.map(([label, value]) => (
+        <View key={label} style={styles.detail}>
+          <ThemedText type="small" themeColor="textSecondary" style={styles.detailLabel}>
+            {label}
+          </ThemedText>
+          <ThemedText type="small" style={styles.detailValue}>
+            {value}
+          </ThemedText>
+        </View>
+      ))}
+    </Card>
+  );
+}
+
+/** "12345.00" → "12,345" */
+function formatKm(value: string): string {
+  const number = Number(value);
+
+  return Number.isFinite(number) ? number.toLocaleString('en-US', { maximumFractionDigits: 1 }) : value;
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  content: { padding: Spacing.three, gap: Spacing.three },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
+  sectionTitle: { marginTop: Spacing.two },
+  detail: { flexDirection: 'row', gap: Spacing.three },
+  detailLabel: { width: 110 },
+  detailValue: { flex: 1 },
+});

@@ -23,6 +23,20 @@ export function formatTimeRange(start: string | null | undefined, end: string | 
   return [start, end].filter(Boolean).join(' – ');
 }
 
+/**
+ * An API timestamp ("2026-12-21T08:42:10+06:00", already in Asia/Dhaka) →
+ * "08:42", with the date in front when it isn't `sameDayAs` ("Mon, 21 Dec 2026 08:42").
+ * Read from the string itself, so the phone's time zone never shifts it.
+ */
+export function formatTimestamp(value: string | null | undefined, sameDayAs?: string | null): string {
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(value ?? '');
+  if (!match) return '';
+
+  const [, date, time] = match;
+
+  return date === sameDayAs ? time : `${formatDate(date)} ${time}`;
+}
+
 /** "in_progress" → "In progress", "pick-up" → "Pick-up" */
 export function humanize(value: string | null | undefined): string {
   if (!value) return '';

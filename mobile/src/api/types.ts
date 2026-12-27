@@ -55,6 +55,42 @@ export type Trip = {
   passenger_count?: number;
 };
 
+export type PassengerStatus = 'pending' | 'boarded' | 'completed' | 'no_show';
+
+export type Stop = { id: number; name: string; latitude: number | null; longitude: number | null };
+
+/** TripPassengerResource */
+export type TripPassenger = {
+  id: number;
+  status: PassengerStatus;
+  user: { id: number; name: string; employee_id: string | null } | null;
+  pickup_stop: Stop | null;
+  dropoff_stop: Stop | null;
+  boarded_at: string | null;
+  dropped_at: string | null;
+};
+
+/** What this user may do with the trip right now (TripDetailResource::actionsFor) */
+export type TripActions = {
+  can_approve: boolean;
+  can_reject: boolean;
+  can_start: boolean;
+  can_complete: boolean;
+  can_record_passengers: boolean;
+  my_passenger_id: number | null;
+  can_check_in_self: boolean;
+};
+
+/** TripDetailResource: GET /trips/{id} */
+export type TripDetail = Trip & {
+  description: string | null;
+  /** Decimal strings, e.g. "12345.00" */
+  odometer_start: string | null;
+  odometer_end: string | null;
+  passengers: TripPassenger[];
+  actions: TripActions;
+};
+
 /** A Laravel paginated resource collection */
 export type Paginated<T> = {
   data: T[];

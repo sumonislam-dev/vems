@@ -51,6 +51,8 @@ function RootNavigator() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Protected guard={status === 'signedIn'}>
         <Stack.Screen name="(tabs)" />
+        {/* Pushed over the tabs, with a back button; the screen sets its title */}
+        <Stack.Screen name="trips/[id]" options={{ headerShown: true, title: 'Trip', headerBackTitle: 'Back' }} />
       </Stack.Protected>
       <Stack.Protected guard={status === 'signedOut'}>
         <Stack.Screen name="sign-in" />
