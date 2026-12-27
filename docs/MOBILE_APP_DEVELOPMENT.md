@@ -1,6 +1,6 @@
 # VEMS Mobile App: Development Guide
 
-Status: **API built.** Sanctum login, logout and me (§6.1–6.3), the driver trip endpoints (list, detail, start, complete, passenger check-in/out/no-show, vehicle position), the employee attendance endpoints (today, breaks, day check-out, history), trip requests (form options, passenger search, request), complaints (options, file, list, detail), device registration with push notifications, the notifications inbox, and approvals for department heads and transport managers are built. **Mobile app started** (Expo SDK 58, `mobile/`): login, staying logged in, permission-based tabs, today's/upcoming/past trip lists, profile (2026-12-20) and the trip detail screen with passengers (2026-12-27).
+Status: **API built.** Sanctum login, logout and me (§6.1–6.3), the driver trip endpoints (list, detail, start, complete, passenger check-in/out/no-show, vehicle position), the employee attendance endpoints (today, breaks, day check-out, history), trip requests (form options, passenger search, request), complaints (options, file, list, detail), device registration with push notifications, the notifications inbox, and approvals for department heads and transport managers are built. **Mobile app started** (Expo SDK 58, `mobile/`): login, staying logged in, permission-based tabs, today's/upcoming/past trip lists, profile (2026-12-20) the trip detail screen with passengers, and the driver's Start / Complete (2026-12-27).
 
 This guide explains **how to build** the app: tools, setup, folder layout, and the order of work. **What** the app does (scope, endpoints, business rules, open questions) is in [MOBILE_APP_PLAN.md](MOBILE_APP_PLAN.md). Read the plan first. If the two documents disagree, fix the plan, because it is the source of truth for scope.
 
@@ -225,7 +225,7 @@ Checks: `npm run typecheck`, `npm run lint`, `npx expo-doctor`. Running it: `mob
 
 ### 7.2 Folder layout
 
-SDK 58 keeps the routes in `src/app/`. Built so far: `_layout.tsx`, `sign-in.tsx`, `(tabs)/_layout.tsx`, `(tabs)/index.tsx`, `(tabs)/trips.tsx`, `(tabs)/profile.tsx`, `trips/[id].tsx` (trip detail with passengers; buttons come next).
+SDK 58 keeps the routes in `src/app/`. Built so far: `_layout.tsx`, `sign-in.tsx`, `(tabs)/_layout.tsx`, `(tabs)/index.tsx`, `(tabs)/trips.tsx`, `(tabs)/profile.tsx`, `trips/[id].tsx` (trip detail with passengers, and Start / Complete with the optional odometer, fuel and cost fields).
 
 ```
 mobile/

@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ApiError } from '@/api/client';
-import { getTrip } from '@/api/endpoints/trips';
+import { getTrip, tripQueryKey } from '@/api/endpoints/trips';
 import type { TripDetail } from '@/api/types';
 import { PassengerList } from '@/components/passenger-list';
+import { TripActions } from '@/components/trip-actions';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Card, Loading, Message, StatusBadge } from '@/components/ui';
@@ -14,15 +16,21 @@ import { useTheme } from '@/hooks/use-theme';
 import { formatDate, formatTimeRange, formatTimestamp, humanize } from '@/lib/format';
 
 /**
- * One trip: when and where, vehicle and driver, details, and the passengers.
- * The buttons (start, complete, check-in) come from `trip.actions` and are
- * added in the next steps.
+ * One trip: when and where, the buttons this user may press (start,
+ * complete; from `trip.actions`), vehicle and driver, details, passengers.
  */
 export default function TripScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
-  const query = useQuery({ queryKey: ['trip', id], queryFn: () => getTrip(id) });
+  const query = useQuery({ queryKey: tripQueryKey(id), queryFn: () => getTrip(id) });
   const trip = query.data;
+  // Only a pull shows the spinner, not reloads in the background
+  const [pulling, setPulling] = useState(false);
+  const pull = async () => {
+    setPulling(true);
+    await query.refetch();
+    setPulling(false);
+  };
 
   if (!trip) {
     const notFound = query.error instanceof ApiError && query.error.status === 404;
@@ -50,13 +58,10 @@ export default function TripScreen() {
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={styles.content}
         refreshControl={
-          <RefreshControl
-            refreshing={query.isRefetching}
-            onRefresh={() => void query.refetch()}
-            tintColor={theme.primary}
-          />
+          <RefreshControl refreshing={pulling} onRefresh={() => void pull()} tintColor={theme.primary} />
         }>
         <Summary trip={trip} />
+        <TripActions trip={trip} />
         <VehicleCard trip={trip} />
         <Details trip={trip} />
 
