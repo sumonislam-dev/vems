@@ -71,7 +71,10 @@ export async function api<T>(path: string, { method = 'GET', body, query }: Requ
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-  } catch {
+  } catch (error) {
+    if (__DEV__) {
+      console.warn(`API ${method} ${API_URL}/api/v1${path} failed:`, error);
+    }
     throw new ApiError("Can't reach VEMS. Check your internet connection and try again.", 0);
   } finally {
     clearTimeout(timeout);

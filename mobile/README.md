@@ -20,10 +20,21 @@ In another terminal, start Laravel so the phone can reach it:
 php artisan serve --host=0.0.0.0 --port=8000
 ```
 
-- Android emulator: `EXPO_PUBLIC_API_URL=http://10.0.2.2:8000`
-- Phone on the same Wi-Fi: `http://<your PC's LAN IP>:8000` (allow port 8000 in Windows Firewall)
+- Android emulator: `EXPO_PUBLIC_API_URL=http://<your PC's LAN IP>:8000`. Don't use
+  `10.0.2.2` here: Expo Go reaches Metro on `10.0.2.2` and keeps 5 connections open to it,
+  and Android's HTTP client (OkHttp) runs at most 5 requests per host name, whatever the
+  port, so API calls to `10.0.2.2:8000` queue forever and time out as "Can't reach VEMS".
+  The API must use a different host name from Metro. If you want `10.0.2.2` for the API
+  (it doesn't change when your Wi-Fi does), start Expo with `npx expo start --localhost`
+  so Metro uses `localhost` instead.
+- Phone on the same Wi-Fi: `http://<your PC's LAN IP>:8000` (allow ports 8000 and 8081 in
+  Windows Firewall). Metro is on the same IP here, so if requests time out, start Expo
+  with `npx expo start --tunnel`.
 
-Restart `npx expo start` after changing `.env`. Expo Go is enough for now;
+Restart Expo with `npx expo start -c` after changing `.env` (it reads the file at start-up).
+In development a failed request also logs the real error in the Expo terminal.
+
+Expo Go is enough for now;
 push notifications will need a development build (`eas build --profile development`).
 
 ## Checks
