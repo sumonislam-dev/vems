@@ -84,6 +84,12 @@ export function clearQueueFor(userId: number): void {
   usePassengerQueue.setState((state) => ({ failed: state.failed.filter((item) => item.userId !== userId) }));
 }
 
+/** On a change of server: the waiting actions belong to the old one */
+export function clearQueue(): void {
+  setItems(() => []);
+  usePassengerQueue.setState({ failed: [] });
+}
+
 async function drain(userId: number): Promise<void> {
   const waiting = usePassengerQueue.getState().items.filter((item) => item.userId === userId);
   if (waiting.length === 0) return;

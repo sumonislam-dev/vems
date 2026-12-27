@@ -1,6 +1,6 @@
 import * as Application from 'expo-application';
 
-import { API_URL } from '@/config';
+import { serverUrl } from '@/server/server';
 
 /**
  * The one way the app talks to the API: base URL, bearer token, JSON, the
@@ -51,8 +51,9 @@ type RequestOptions = {
 };
 
 export async function api<T>(path: string, { method = 'GET', body, query }: RequestOptions = {}): Promise<T> {
-  if (!API_URL) {
-    throw new ApiError('The app has no API address. Set EXPO_PUBLIC_API_URL in mobile/.env.', 0);
+  const base = serverUrl();
+  if (!base) {
+    throw new ApiError('Choose the VEMS server first.', 0);
   }
 
   const controller = new AbortController();
@@ -60,7 +61,7 @@ export async function api<T>(path: string, { method = 'GET', body, query }: Requ
 
   let response: Response;
   try {
-    response = await fetch(`${API_URL}/api/v1${path}${queryString(query)}`, {
+    response = await fetch(`${base}/api/v1${path}${queryString(query)}`, {
       method,
       signal: controller.signal,
       headers: {
@@ -73,7 +74,7 @@ export async function api<T>(path: string, { method = 'GET', body, query }: Requ
     });
   } catch (error) {
     if (__DEV__) {
-      console.warn(`API ${method} ${API_URL}/api/v1${path} failed:`, error);
+      console.warn(`API ${method} ${base}/api/v1${path} failed:`, error);
     }
     throw new ApiError("Can't reach VEMS. Check your internet connection and try again.", 0);
   } finally {

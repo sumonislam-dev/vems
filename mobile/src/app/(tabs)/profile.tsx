@@ -7,11 +7,11 @@ import { useAuth } from '@/auth/store';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Button, Card } from '@/components/ui';
-import { API_URL } from '@/config';
 import { Spacing } from '@/constants/theme';
 import { humanize } from '@/lib/format';
 import { turnOnPush, usePushStatus, type PushStatus } from '@/push/push';
 import { usePassengerQueue } from '@/queue/passenger-queue';
+import { serverLabel, useServer } from '@/server/server';
 
 const PUSH_TEXT: Record<PushStatus, string> = {
   on: 'On. You get trip and complaint updates on this phone.',
@@ -55,6 +55,7 @@ export default function ProfileScreen() {
   const user = useAuth((state) => state.user);
   const roles = useAuth((state) => state.roles);
   const signOut = useAuth((state) => state.signOut);
+  const server = useServer((state) => state.url);
   const [signingOut, setSigningOut] = useState(false);
   const unsynced = usePassengerQueue((state) => state.items.filter((item) => item.userId === user?.id).length);
 
@@ -107,7 +108,7 @@ export default function ProfileScreen() {
           <PushCard />
           <Button title="Log out" variant="danger" onPress={confirmSignOut} loading={signingOut} />
           <ThemedText type="small" themeColor="textSecondary" style={styles.footer}>
-            VEMS {Application.nativeApplicationVersion ?? 'dev'} · {API_URL || 'no API address set'}
+            VEMS {Application.nativeApplicationVersion ?? 'dev'} · {serverLabel(server)}
           </ThemedText>
         </ScrollView>
       </SafeAreaView>

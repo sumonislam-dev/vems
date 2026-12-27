@@ -10,7 +10,7 @@ Laravel API in this repo under `/api/v1`. Plan and build guide:
 ```bash
 cd mobile
 npm install
-cp .env.example .env        # then set EXPO_PUBLIC_API_URL
+cp .env.example .env        # then set EXPO_PUBLIC_API_URL to your PC's address
 npx expo start              # press a for the Android emulator
 ```
 
@@ -32,6 +32,26 @@ php artisan serve --host=0.0.0.0 --port=8000
   with `npx expo start --tunnel`.
 
 Restart Expo with `npx expo start -c` after changing `.env` (it reads the file at start-up).
+
+## Server address
+
+The app finds the server in this order:
+
+1. An address saved on the phone with **Change** on the login screen. Choosing the
+   built-in address again removes the saved one.
+2. The address built into the app: `EXPO_PUBLIC_API_URL`, from `mobile/.env` in development
+   and from the build profile in `eas.json` for EAS builds (`preview` and `production`:
+   `https://vems.rsc-bd.org`). EAS doesn't upload `.env`, since it is gitignored.
+3. None: the login screen asks for it.
+
+An address is checked with `GET /api/v1/ping` before it is saved, and release builds accept
+`https://` only (Android release builds refuse plain http anyway). Changing the server drops
+passenger actions not yet sent to the old one, after a warning. The server only changes
+while logged out; Profile shows which one is in use.
+
+Moving VEMS to another machine needs no app change: point `vems.rsc-bd.org` at it in DNS. Only
+a new domain needs a new build (or, once `expo-updates` is added, an update published with the
+new `EXPO_PUBLIC_API_URL`); keep the old domain serving the API until phones have updated.
 In development a failed request also logs the real error in the Expo terminal.
 
 Expo Go runs everything except push notifications: Expo Go can't receive them, so the app

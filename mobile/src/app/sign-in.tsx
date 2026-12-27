@@ -1,20 +1,36 @@
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, type TextInputInstance } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  type TextInputInstance,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
 import { useAuth } from '@/auth/store';
+import { ServerForm } from '@/components/server-form';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Button, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { serverLabel, useServer } from '@/server/server';
 
-/** Log in with the same username (or email) and password as the website */
+/**
+ * Log in with the same username (or email) and password as the website. The
+ * server comes first: release builds have it built in, and "Change" (or no
+ * server at all) shows the server form instead of the login form.
+ */
 export default function SignInScreen() {
   const signIn = useAuth((state) => state.signIn);
   const theme = useTheme();
   const passwordRef = useRef<TextInputInstance>(null);
+  const server = useServer((state) => state.url);
+  const [changingServer, setChangingServer] = useState(false);
 
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
@@ -42,37 +58,63 @@ export default function SignInScreen() {
       <SafeAreaView style={styles.container}>
         <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-            <ThemedText type="subtitle">VEMS</ThemedText>
-            <ThemedText themeColor="textSecondary">Log in with your VEMS username or email.</ThemedText>
+            {!server || changingServer ? (
+              <ServerForm
+                onDone={() => {
+                  setChangingServer(false);
+                  setError(null);
+                }}
+                onCancel={server ? () => setChangingServer(false) : undefined}
+              />
+            ) : (
+              <>
+                <ThemedText type="subtitle">VEMS</ThemedText>
+                <ThemedText themeColor="textSecondary">Log in with your VEMS username or email.</ThemedText>
+                <View style={styles.server}>
+                  <ThemedText type="small" themeColor="textSecondary" style={styles.serverName}>
+                    Server: {serverLabel(server)}
+                  </ThemedText>
+                  <Pressable
+                    onPress={() => setChangingServer(true)}
+                    hitSlop={12}
+                    accessibilityRole="button"
+                    accessibilityLabel="Change server">
+                    <ThemedText type="smallBold" style={{ color: theme.primary }}>
+                      Change
+                    </ThemedText>
+                  </Pressable>
+                </View>
 
-            <TextField
-              label="Username or email"
-              value={login}
-              onChangeText={setLogin}
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="username"
-              textContentType="username"
-              returnKeyType="next"
-              onSubmitEditing={() => passwordRef.current?.focus()}
-              error={loginError}
-            />
-            <TextField
-              ref={passwordRef}
-              label="Password"
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-              autoComplete="password"
-              textContentType="password"
-              returnKeyType="go"
-              onSubmitEditing={submit}
-              error={error?.fieldError('password')}
-            />
+                <TextField
+                  label="Username or email"
+                  value={login}
+                  onChangeText={setLogin}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="username"
+                  textContentType="username"
+                  returnKeyType="next"
+                  onSubmitEditing={() => passwordRef.current?.focus()}
+                  error={loginError}
+                />
+                <TextField
+                  ref={passwordRef}
+                  label="Password"
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry
+                  autoComplete="password"
+                  textContentType="password"
+                  returnKeyType="go"
+                  onSubmitEditing={submit}
+                  error={error?.fieldError('password')}
+                />
 
-            {otherError ? <ThemedText style={{ color: theme.danger }}>{otherError}</ThemedText> : null}
+                {otherError ? <ThemedText style={{ color: theme.danger }}>{otherError}</ThemedText> : null}
 
-            <Button title="Log in" onPress={submit} loading={submitting} disabled={!login || !password} />
+                <Button title="Log in" onPress={submit} loading={submitting} disabled={!login || !password} />
+              </>
+            )}
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -83,4 +125,6 @@ export default function SignInScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { flexGrow: 1, justifyContent: 'center', padding: Spacing.four, gap: Spacing.three },
+  server: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  serverName: { flexShrink: 1 },
 });

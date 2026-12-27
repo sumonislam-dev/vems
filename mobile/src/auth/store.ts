@@ -7,6 +7,7 @@ import * as authApi from '@/api/endpoints/auth';
 import { queryClient } from '@/api/query-client';
 import type { Profile, User } from '@/api/types';
 import { clearQueueFor } from '@/queue/passenger-queue';
+import { serverUrl } from '@/server/server';
 
 /**
  * Who is logged in. The token lives only in the encrypted SecureStore (never
@@ -45,6 +46,11 @@ export const useAuth = create<AuthState>((set, get) => ({
 
   restore: async () => {
     const token = await SecureStore.getItemAsync(TOKEN_KEY);
+    if (token && !serverUrl()) {
+      // A login without a server to use it on: the login screen asks for one
+      await get().clearSession();
+      return;
+    }
     if (!token) {
       set(signedOut);
       return;

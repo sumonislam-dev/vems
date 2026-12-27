@@ -107,7 +107,7 @@ A phone or emulator cannot use `localhost` on your PC.
 - **Real phone on the same Wi-Fi:** use your PC's LAN IP, for example `http://192.168.1.20:8000`. Allow port 8000 in Windows Firewall.
 - Keep `composer dev` (or `php artisan queue:listen`) running, since notifications go through the queue.
 
-Put the API URL in `mobile/.env` as `EXPO_PUBLIC_API_URL`. Never put secrets in the app. Anything in the app bundle can be read by users.
+Put the API URL in `mobile/.env` as `EXPO_PUBLIC_API_URL`. Never put secrets in the app. Anything in the app bundle can be read by users. EAS builds take the address from their profile in `mobile/eas.json` instead, and the login screen's **Change** can save another one on the phone (see "Server address" in `mobile/README.md`).
 
 ---
 
@@ -303,7 +303,7 @@ Tested in airplane mode on the Android emulator (2026-12-27), on a throwaway tri
 | `preview` | APK | Send to testers and pilot drivers directly |
 | `production` | AAB | Upload to Google Play |
 
-Each profile sets its own `EXPO_PUBLIC_API_URL` (local, staging, production).
+`preview` and `production` build in `EXPO_PUBLIC_API_URL=https://vems.rsc-bd.org` (EAS doesn't upload the gitignored `.env`). `development` has none, so its login screen asks for the server. A tester can switch a build to another server with **Change** on the login screen; the address is checked with `GET /api/v1/ping` first, and release builds accept `https://` only.
 
 ```bash
 eas build --profile preview --platform android      # tester APK

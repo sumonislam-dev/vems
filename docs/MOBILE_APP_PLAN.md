@@ -147,6 +147,7 @@ Employees can report a problem with a trip, or give feedback, from the phone. Th
 ### 4.4 Shared
 
 - Login, logout, "me" (profile and permissions).
+- **Server address:** built into release builds (`https://vems.rsc-bd.org`, set in `mobile/eas.json`), so users go straight to the login screen. The login screen shows the server, and **Change** saves another one on the phone after checking it with `GET /ping` (https only in release builds). Moving VEMS to another machine needs only a DNS change; a new domain needs a new build or update.
 - Clear error messages for 401, 403, 404, 422, and network errors.
 - App version check (force update when the API version is too old).
 
@@ -395,6 +396,7 @@ Android shows at most five tabs, so approvals are a Home section with a "See all
 
 | Method | Path | Purpose | Permission (server-side) | Maps to existing |
 |---|---|---|---|---|
+| GET | `/ping` | `{"app":"vems","api":"v1"}`, so the app can check a server address before saving it | none (rate-limited) | `PingController` |
 | POST | `/auth/login` | Username or email + password → token (active users only) | none (rate-limited) | `Auth\LoginRequest` logic |
 | POST | `/auth/logout` | Revoke current token | auth | new |
 | GET | `/auth/me` | User, roles, permissions | auth | `HandleInertiaRequests` shape |
