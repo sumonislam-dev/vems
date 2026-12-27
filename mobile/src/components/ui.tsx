@@ -108,6 +108,11 @@ const STATUS_COLORS: Record<string, string> = {
   // passenger statuses (pending and completed shared with trips)
   boarded: '#175CD3',
   no_show: '#B42318',
+  // attendance day statuses
+  not_checked_in: '#667085',
+  checked_in: '#027A48',
+  on_break: '#B54708',
+  checked_out: '#344054',
 };
 
 export function StatusBadge({ status, label }: { status: string; label: ReactNode }) {

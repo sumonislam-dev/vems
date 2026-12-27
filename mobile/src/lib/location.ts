@@ -16,8 +16,8 @@ const REQUIRED_ACCURACY_M = 100;
 const TIMEOUT_MS = 15_000;
 
 /**
- * Where the phone is now, for passenger check-in and check-out (the server
- * requires it). Asks for permission the first time. Uses a recent fix when
+ * Where the phone is now, for passenger check-in and check-out and the
+ * attendance actions (the server requires it). Asks for permission the first time. Uses a recent fix when
  * there is one, so the button responds quickly; otherwise waits for a new
  * one, up to 15 seconds.
  */
@@ -26,8 +26,8 @@ export async function currentPosition(): Promise<Position> {
   if (permission.status !== 'granted') {
     throw new LocationError(
       permission.canAskAgain
-        ? 'VEMS needs your location to check passengers in and out.'
-        : 'Location is turned off for VEMS. Allow it in your phone settings to check passengers in and out.',
+        ? 'VEMS needs your location to record this.'
+        : 'Location is turned off for VEMS. Allow it in your phone settings to continue.',
     );
   }
 
@@ -52,6 +52,7 @@ async function withTimeout<T>(promise: Promise<T>): Promise<T> {
   try {
     return await Promise.race([promise, timeout]);
   } catch (error) {
+    if (__DEV__) console.warn('Location failed:', error);
     if (error instanceof LocationError) throw error;
     throw new LocationError("Couldn't find your location. Check that location is on and try again.");
   } finally {

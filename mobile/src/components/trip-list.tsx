@@ -14,8 +14,15 @@ const EMPTY_TEXT: Record<TripScope, string> = {
   history: 'No past trips yet.',
 };
 
+type Props = {
+  scope: TripScope;
+  header?: ReactElement;
+  /** Also called on pull to refresh, to reload what the header shows */
+  onRefresh?: () => void;
+};
+
 /** Trips of one scope, newest page loaded as the user scrolls; pull to refresh */
-export function TripList({ scope, header }: { scope: TripScope; header?: ReactElement }) {
+export function TripList({ scope, header, onRefresh }: Props) {
   const theme = useTheme();
   const query = useInfiniteQuery({
     queryKey: ['trips', scope],
@@ -50,7 +57,10 @@ export function TripList({ scope, header }: { scope: TripScope; header?: ReactEl
       refreshControl={
         <RefreshControl
           refreshing={query.isRefetching && !query.isFetchingNextPage}
-          onRefresh={() => void query.refetch()}
+          onRefresh={() => {
+            onRefresh?.();
+            void query.refetch();
+          }}
           tintColor={theme.primary}
         />
       }

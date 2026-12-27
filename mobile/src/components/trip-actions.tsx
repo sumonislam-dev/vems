@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { attendanceTodayKey } from '@/api/endpoints/attendance';
 import {
   completeTrip,
   startTrip,
@@ -76,6 +77,8 @@ function useTripAction<Input>(
     onSuccess: (updated) => {
       queryClient.setQueryData(tripQueryKey(trip.id), updated);
       void queryClient.invalidateQueries({ queryKey: ['trips'] });
+      // Completing drops passengers still on board, which can change their attendance day
+      void queryClient.invalidateQueries({ queryKey: attendanceTodayKey });
       onDone(confirmation(updated));
     },
     onError: () => {

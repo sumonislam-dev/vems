@@ -1,6 +1,6 @@
 # VEMS Mobile App: Development Guide
 
-Status: **API built.** Sanctum login, logout and me (§6.1–6.3), the driver trip endpoints (list, detail, start, complete, passenger check-in/out/no-show, vehicle position), the employee attendance endpoints (today, breaks, day check-out, history), trip requests (form options, passenger search, request), complaints (options, file, list, detail), device registration with push notifications, the notifications inbox, and approvals for department heads and transport managers are built. **Mobile app started** (Expo SDK 58, `mobile/`): login, staying logged in, permission-based tabs, today's/upcoming/past trip lists, profile (2026-12-20), the trip detail screen with passengers, the driver's Start / Complete, and passenger check-in / check-out / no-show with an offline retry queue, including the employee's own check-in (2026-12-27).
+Status: **API built.** Sanctum login, logout and me (§6.1–6.3), the driver trip endpoints (list, detail, start, complete, passenger check-in/out/no-show, vehicle position), the employee attendance endpoints (today, breaks, day check-out, history), trip requests (form options, passenger search, request), complaints (options, file, list, detail), device registration with push notifications, the notifications inbox, and approvals for department heads and transport managers are built. **Mobile app started** (Expo SDK 58, `mobile/`): login, staying logged in, permission-based tabs, today's/upcoming/past trip lists, profile (2026-12-20), the trip detail screen with passengers, the driver's Start / Complete, and passenger check-in / check-out / no-show with an offline retry queue, including the employee's own check-in, and today's attendance card on Home (2026-12-27).
 
 This guide explains **how to build** the app: tools, setup, folder layout, and the order of work. **What** the app does (scope, endpoints, business rules, open questions) is in [MOBILE_APP_PLAN.md](MOBILE_APP_PLAN.md). Read the plan first. If the two documents disagree, fix the plan, because it is the source of truth for scope.
 
@@ -225,7 +225,7 @@ Checks: `npm run typecheck`, `npm run lint`, `npx expo-doctor`. Running it: `mob
 
 ### 7.2 Folder layout
 
-SDK 58 keeps the routes in `src/app/`. Built so far: `_layout.tsx`, `sign-in.tsx`, `(tabs)/_layout.tsx`, `(tabs)/index.tsx`, `(tabs)/trips.tsx`, `(tabs)/profile.tsx`, `trips/[id].tsx` (trip detail with passengers, and Start / Complete with the optional odometer, fuel and cost fields, passenger check-in / check-out / no-show). Check-in and check-out send the phone's location (`expo-location`); the retry queue lives in `src/queue/` and is saved with `expo-sqlite/kv-store`.
+SDK 58 keeps the routes in `src/app/`. Built so far: `_layout.tsx`, `sign-in.tsx`, `(tabs)/_layout.tsx`, `(tabs)/index.tsx`, `(tabs)/trips.tsx`, `(tabs)/profile.tsx`, `trips/[id].tsx` (trip detail with passengers, and Start / Complete with the optional odometer, fuel and cost fields, passenger check-in / check-out / no-show). Check-in and check-out send the phone's location (`expo-location`); the retry queue lives in `src/queue/` and is saved with `expo-sqlite/kv-store`. Home shows today's attendance card (`components/attendance-card.tsx`) to users with `capture-own-attendance`.
 
 ```
 mobile/
@@ -268,7 +268,7 @@ Build in this order. Each step should work end to end against the real API befor
 3. **Driver:** today's trips → trip detail with passengers → start / complete.
 4. **Driver:** passenger check-in / check-out / no-show, with the retry queue. **Done** (2026-12-27).
 5. **Employee:** my trips (upcoming and past) → trip detail → check in and out of my own trip while it is in progress. **Done** (2026-12-27, same buttons as the driver's, shown by `actions.can_check_in_self`).
-6. **Employee:** today's attendance card (status, break, day check-out). No check-in button: the trip check-in opens the day.
+6. **Employee:** today's attendance card (status, break, day check-out). No check-in button: the trip check-in opens the day. **Done** (2026-12-27). It also links to the trip that needs a check-in or check-out now. Its actions are sent online only (not queued); the key is reused after a lost connection, so a second tap can't record twice.
 7. **Employee:** request a trip (no vehicle; Logistics assigns one later). Decided yes on 2026-12-20 (plan §14.17). Single-day first.
 8. **Both:** track the vehicle on the trip map (`track-trip-vehicle`), polling every 15 seconds.
 9. **Both:** complaints (file, list, detail).

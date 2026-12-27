@@ -2,6 +2,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { create } from 'zustand';
 
 import { ApiError } from '@/api/client';
+import { attendanceTodayKey } from '@/api/endpoints/attendance';
 import { recordPassenger, type PassengerAction, type PassengerActionBody } from '@/api/endpoints/passengers';
 import { tripQueryKey } from '@/api/endpoints/trips';
 import { queryClient } from '@/api/query-client';
@@ -114,6 +115,11 @@ async function drain(userId: number): Promise<void> {
     // Reload the trips from the server: other fields (counts, actions) may have changed
     for (const tripId of touchedTrips) {
       void queryClient.invalidateQueries({ queryKey: tripQueryKey(tripId) });
+    }
+    if (touchedTrips.size > 0) {
+      // A check-in can open the user's own attendance day, a check-out close a trip on Home
+      void queryClient.invalidateQueries({ queryKey: ['trips'] });
+      void queryClient.invalidateQueries({ queryKey: attendanceTodayKey });
     }
   }
 }

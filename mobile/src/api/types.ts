@@ -96,3 +96,71 @@ export type Paginated<T> = {
   data: T[];
   meta: { current_page: number; last_page: number; per_page: number; total: number };
 };
+
+/** attendance_records.status, plus not_checked_in before the day opens */
+export type AttendanceStatus = 'not_checked_in' | 'checked_in' | 'on_break' | 'checked_out';
+
+export type AttendanceEvent = {
+  id: number;
+  event_type: 'check_in' | 'break_start' | 'break_end' | 'check_out';
+  /** "2026-12-27T09:12:00+06:00" */
+  event_time: string | null;
+  location_name: string | null;
+  /** false when it was corrected later */
+  is_valid: boolean;
+  idempotency_key: string | null;
+};
+
+/** AttendanceDayResource: one attendance day */
+export type AttendanceDay = {
+  id: number;
+  work_date: string;
+  status: Exclude<AttendanceStatus, 'not_checked_in'>;
+  check_in_at: string | null;
+  check_out_at: string | null;
+  break_minutes: number;
+  gross_minutes: number | null;
+  net_minutes: number | null;
+  overtime_minutes: number;
+  used_transport: boolean;
+  has_anomaly: boolean;
+  /** The trip whose check-in opened the day */
+  trip?: { id: number; trip_number: string } | null;
+  events?: AttendanceEvent[];
+};
+
+/** AttendanceService::allowedActions */
+export type AttendanceActions = {
+  can_start_break: boolean;
+  can_end_break: boolean;
+  can_check_out: boolean;
+};
+
+/** One of today's trips with the one action it allows now (TodayTripRows) */
+export type AttendanceTripRow = {
+  trip_id: number;
+  trip_number: string;
+  trip_type: string | null;
+  /** "09:00" */
+  start_time: string;
+  trip_status: string;
+  role: 'driver' | 'passenger';
+  passenger_id: number | null;
+  stage: 'pickup' | 'dropoff' | null;
+  stop_name: string | null;
+  action: 'start' | 'check_in' | 'check_out' | null;
+  done: boolean;
+  state: 'current' | 'upcoming' | 'done';
+  /** Whether checking in on this trip opens the attendance day */
+  counts_attendance: boolean;
+};
+
+/** GET /attendance/today */
+export type AttendanceToday = {
+  date: string;
+  attendance_mode: 'biometric' | 'self_service';
+  status: AttendanceStatus;
+  day: AttendanceDay | null;
+  actions: AttendanceActions;
+  trips: AttendanceTripRow[];
+};
