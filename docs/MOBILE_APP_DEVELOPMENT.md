@@ -324,7 +324,7 @@ Native changes (new native packages, permissions, app icon) need a new store bui
 
 ## 9. Definition of done for the MVP
 
-- [ ] Plan (`MOBILE_APP_PLAN.md`) updated: tracking sections and open questions in §14
+- [x] Plan (`MOBILE_APP_PLAN.md`) updated: tracking sections and open questions in §14 (2026-12-27)
 - [x] Sanctum installed, login/logout/me working, tests passing
 - [x] Trip state rules moved out of `TripStateController` (`TripStateService`), web tests still passing
 - [x] Passenger attendance rules moved out of `TripPassengerController` (`PassengerAttendanceService`)

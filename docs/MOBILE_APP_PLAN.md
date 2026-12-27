@@ -1,6 +1,6 @@
 # VEMS Mobile App: Plan (MVP)
 
-Status: **Draft. Mobile API built (login, the driver trip flow, employee attendance, trip requests, complaints, approvals and push notifications, 2026-12-20); mobile app not started.** The vehicle GPS tracking backend and web map from §4A are built (November 2026). Last checked against the code: 2026-12-20.
+Status: **MVP built, not yet piloted.** The mobile API (2026-12-20) and the Expo app in `mobile/` (2026-12-27) cover the driver, employee and approver flows in §4: trips, start and complete, passenger check-in / check-out / no-show with an offline retry queue (tested in airplane mode), the attendance card, trip requests, the vehicle map, complaints, the notifications inbox and approvals. Push notifications are coded but wait on a one-time setup (package name, Expo account, Firebase, a development build; see `mobile/README.md`). The vehicle GPS tracking backend and web map from §4A are built (November 2026). What is left is listed under §4 and in §12, §14 and §15. Last checked against the code: 2026-12-27.
 
 This document describes **what** the app does: scope, API, business rules and open questions. **How** to build it (tools, setup, folder layout, order of work) is in [MOBILE_APP_DEVELOPMENT.md](MOBILE_APP_DEVELOPMENT.md).
 
@@ -36,17 +36,18 @@ Related docs: [ROLES.md](ROLES.md), [USER_MANUAL.md](USER_MANUAL.md), [DEPLOYMEN
 | Authorization | Reuse **`spatie/laravel-permission`** and existing model scopes | One access model. Never trust the client to hide data. |
 | Push | **Expo Push** (or FCM) triggered from the existing `TripNotifier` | Events already exist. |
 
-### Current state of the repo (verified)
+### Current state of the repo (verified 2026-12-27)
 
 - `laravel/sanctum` is installed (December 2026). Tokens last `SANCTUM_EXPIRATION` minutes (30 days by default) and are pruned nightly.
-- `routes/api.php` serves `/api/v1`: login, logout and me so far. The older `/api/stops` and `/api/geocoding/search` routes in `routes/web.php` are session helpers for the web pages.
+- `routes/api.php` serves `/api/v1`: every endpoint in §6.2 except the three marked "not built". The older `/api/stops` and `/api/geocoding/search` routes in `routes/web.php` are session helpers for the web pages.
+- The Expo app is in `mobile/` (Expo SDK 58, Expo Router, TanStack Query). How it is built and run: [MOBILE_APP_DEVELOPMENT.md](MOBILE_APP_DEVELOPMENT.md) and `mobile/README.md`.
 - Trip visibility already exists in `Trip::scopeVisibleTo()`.
 - Passenger check-in/out already exists in `PassengerAttendanceService` (called by `TripPassengerController`). Check-in opens only once the trip is `in_progress`, and GPS (`latitude`, `longitude`) is required.
 - **Passengers can check themselves in and out** of a trip they are on, while it is in progress (`capture-own-trip-attendance`, granted to `employee`). Drivers check in any passenger on their own vehicle's trip (`capture-passenger-attendance`).
-- **Attendance follows the trips** (changed December 2026, `App\Services\TripDayAttendance`). Boarding a trip of a counted type (`training`, `inspection`, `complaints`, `incident inspection`) opens the passenger's day. Getting off the last counted trip closes it. The separate office check-in is gone: `AttendanceController::checkIn()` now only returns a message. Check-out, break start and break end still exist in `AttendanceController`, with GPS required. [ATTENDANCE_SYSTEM_PLAN.md](ATTENDANCE_SYSTEM_PLAN.md) still says "not yet implemented" and describes the older design, so treat it as out of date.
+- **Attendance follows the trips** (changed December 2026, `App\Services\TripDayAttendance`). Boarding a trip of a counted type (`training`, `inspection`, `complaints`, `incident inspection`) opens the passenger's day. Getting off the last counted trip closes it. The separate office check-in is gone: `AttendanceController::checkIn()` now only returns a message. Check-out, break start and break end are in `AttendanceService` (web and API), with GPS required. [ATTENDANCE_SYSTEM_PLAN.md](ATTENDANCE_SYSTEM_PLAN.md) still says "not yet implemented" and describes the older design, so treat it as out of date.
 - **Idempotency keys are already stored** for passenger events (`TripPassenger::createPassengerEvent()`) and attendance events (`AttendanceRecord::findByIdempotencyKey()`). See §8 for what is still missing.
 - **A trip can't start while its vehicle is on another trip that is in progress** (`Trip::vehicleBusyWith()`, checked in `TripStateService::start()`).
-- **Complaints already exist** on the web: `trip_feedback` table, `TripFeedbackController` (create, list, show) and `TripFeedbackStateController` (assign, resolve, close, reopen). Employees already have `create-complaints` and `view-own-complaints`. The mobile app needs to call these, not build a second system.
+- **Complaints already exist** on the web: `trip_feedback` table, `TripFeedbackController` (create, list, show) and `TripFeedbackStateController` (assign, resolve, close, reopen). Employees already have `create-complaints` and `view-own-complaints`. Filing, listing and viewing go through `ComplaintService`, which the web and the API both use.
 - **Vehicle GPS tracking is built** (§4A): positions are polled from the NITS vendor API, stored in `vehicle_locations`, shown on a web fleet map, and shown to people on a trip through `GET /trips/{trip}/vehicle-location`.
 
 ---
@@ -67,6 +68,16 @@ Screens are shown from the `permissions` array returned by `GET /api/v1/auth/me`
 ---
 
 ## 4. MVP scope
+
+**Built in the app (2026-12-27):** everything in §4.1–4.4 below, except:
+
+- **Push notifications** (§4.1.10, §4.2.10, §4.3.3): the code is in the app, but pushes need the one-time setup in `mobile/README.md` and a development build, and have not been tested on a phone yet.
+- **Driver's phone number** (§4.2.3): the app shows the driver's name only, until §14.2 is answered.
+- **Attendance history** (§4.2.8): the API is built (`GET /attendance/history`); the app has no screen for it yet. Trip history is the Trips tab's past list.
+- **Day check-out** (§4.2.6): the app's "End day" sends no factory or free-text location (both optional on the server).
+- **Next stop and ETA** (§4.1.9, §4.2.7): not built on the web or in the app.
+- **Complaints** (§4.3A): no safety notice (no emergency contact has been given), and no notification to the submitter when the status changes.
+- **App version check** (§4.4): the app sends `X-App-Version`, but the server does not check it yet.
 
 ### 4.1 Driver
 
@@ -171,7 +182,7 @@ Transport managers and logistics staff see where each vehicle is now, and where 
 - Realtime push of positions (no Reverb or Pusher). Viewers poll.
 - Retention clean-up of old `vehicle_locations` rows (§4A.11).
 
-All these endpoints are web (session) routes. The mobile API needs its own `/api/v1` versions of the trip vehicle location (and the fleet map, if managers get it in the app), reusing the same queries.
+These are web (session) routes. The trip vehicle location also has an `/api/v1` version (`GET /api/v1/trips/{trip}/vehicle-location`, same service), which the app's map uses (built 2026-12-27: a small map on the trip and a full-screen map, polling every 15 seconds). The fleet map and trails have no `/api/v1` version: managers use the web map.
 
 ### 4A.3 Source of position: decide first
 
@@ -294,7 +305,7 @@ The live map page on the web app is built: `/vehicles-tracking`, Leaflet, a mark
 
 ### 4A.12 Cost and infrastructure notes
 
-- Map tiles: the web map uses OpenStreetMap tiles, which are free but have usage policy limits. In the mobile app, `react-native-maps` uses Google Maps on Android, which needs an API key (free up to a usage limit, then billed). Choose before building the map screen (§14).
+- Map tiles: the web map uses OpenStreetMap tiles, which are free but have usage policy limits. The mobile app's map is built with `react-native-maps`, which uses Google Maps on Android. It works in Expo Go and development builds, but a store build needs a Google Maps API key (free up to a usage limit, then billed). Confirm in §14.12.
 - Storage: the volume in §4A.4 is manageable in MySQL with the index above. Partition or archive if the table grows past what backups handle comfortably (see `docs/DEPLOYMENT.md` backups).
 - Queue: the ingest should be fast (a single insert or a small batch), with alerts dispatched to the queue so they do not slow requests.
 - Hardware option (§4A.3 B) adds vendor fees per vehicle.
@@ -345,25 +356,25 @@ The live map page on the web app is built: `/vehicles-tracking`, Leaflet, a mark
 - Business logic that sat in web controllers now lives in shared services (`TripStateService`, `PassengerAttendanceService`, `TripVehicleLocationService`). API controllers call these services. Do not copy their rules into the API controllers. Step-by-step: [MOBILE_APP_DEVELOPMENT.md](MOBILE_APP_DEVELOPMENT.md) §6.4.
 - Add a `device_tokens` table (user_id, token, platform, last_seen_at) for push.
 
-### Mobile app structure (suggested; full layout in MOBILE_APP_DEVELOPMENT.md §7.2)
+### Mobile app structure (built; details in MOBILE_APP_DEVELOPMENT.md §7.2)
 
 ```
-mobile/
-  app/                 # Expo Router screens (file-based routes)
-    (auth)/login.tsx
-    (tabs)/trips.tsx
-    (tabs)/history.tsx
-    (tabs)/approvals.tsx     # only if permission approve-trips or approve-department-trips
-    trip/[id].tsx
-  src/
-    api/client.ts        # fetch wrapper: base URL, token header, 401 handling
-    api/types.ts         # hand-written types matching API Resources
-    auth/                # token storage (expo-secure-store), permissions
-    queue/               # offline retry queue for check-in/out (AsyncStorage/SQLite)
-    push/                # token registration
+mobile/src/
+  app/                   # Expo Router screens (file-based routes)
+    sign-in.tsx
+    (tabs)/              # Home, Trips, Complaints, Notifications, Profile (shown by permission)
+    trips/[id].tsx       # trip detail, Start / Complete, passengers, Approve / Reject
+    trips/[id]/map.tsx   # vehicle map
+    trips/new.tsx        # trip request form
+    complaints/new.tsx, complaints/[id].tsx
+    approvals.tsx        # all pending approvals (Home shows the first 3)
+  api/                   # fetch client (token, 401 handling), endpoints, hand-written types
+  auth/                  # token in expo-secure-store, user and permissions
+  queue/                 # offline retry queue for passenger actions (expo-sqlite kv-store)
+  push/                  # expo-notifications: permission, token registration, taps
 ```
 
-Types should mirror the API Resources, the same way `resources/js/types/` mirrors backend models today.
+Android shows at most five tabs, so approvals are a Home section with a "See all" screen, not a tab. Types mirror the API Resources, the same way `resources/js/types/` mirrors backend models.
 
 ---
 
@@ -377,8 +388,8 @@ Types should mirror the API Resources, the same way `resources/js/types/` mirror
 - Dates: ISO 8601 in `Asia/Dhaka` (`config('app.timezone')`).
 - Errors: `{ "message": "...", "errors": { "field": ["..."] } }` (Laravel default for 422).
 - Lists are paginated: `?page=`, `?per_page=` (max 50). Response includes `meta` and `links`.
-- Every write endpoint accepts an optional `idempotency_key` (see §8).
-- Each mobile request sends `X-App-Version` so the server can refuse very old clients.
+- Passenger and attendance writes accept an optional `idempotency_key` (see §8). Trip start and complete do not.
+- Each mobile request sends `X-App-Version` so the server can refuse very old clients. The app sends it; the server does not check it yet.
 
 ### 6.2 Endpoints
 
@@ -401,7 +412,7 @@ Types should mirror the API Resources, the same way `resources/js/types/` mirror
 | POST | `/trips/{trip}/passengers/{tp}/check-in` | Check in (GPS required, trip must be in progress) | `capture-passenger-attendance` + driver/`edit-trips`, or the passenger on their own row with `capture-own-trip-attendance` | `PassengerAttendanceService::checkIn()` |
 | POST | `/trips/{trip}/passengers/{tp}/check-out` | Check out | same as check-in | `PassengerAttendanceService::checkOut()` |
 | POST | `/trips/{trip}/passengers/{tp}/no-show` | Mark no-show | `capture-passenger-attendance` + driver/`edit-trips` | `PassengerAttendanceService::markNoShow()` |
-| GET | `/trips/{trip}/passenger-events` | Event history for one trip | `view-trips` or driver of the trip | `TripController@passengerEvents` (filtered) |
+| GET | `/trips/{trip}/passenger-events` | Event history for one trip. **Not built:** the trip detail already carries each passenger's status and times | `view-trips` or driver of the trip | `TripController@passengerEvents` (filtered) |
 | GET | `/approvals` | Pending trips the user may decide on (all with `approve-trips`, a head's own departments otherwise), soonest first, with `requester` | `approve-trips`, `reject-trips` or `approve-department-trips` | `Trip::scopeAwaitingDecisionBy()` |
 | POST | `/trips/{trip}/approve` | Approve; returns the trip detail. `actions.can_approve` / `can_reject` on the detail say whether to show the buttons | `approve-trips` or department head | `TripStateService::approve()` |
 | POST | `/trips/{trip}/reject` | Reject with reason | `reject-trips` or department head | `TripStateService::reject()` |
@@ -410,9 +421,9 @@ Types should mirror the API Resources, the same way `resources/js/types/` mirror
 | POST | `/attendance/break-end` | End break (GPS required) | `capture-own-attendance` | `AttendanceService::endBreak()` |
 | POST | `/attendance/check-out` | Check out of the day (GPS required), optional `factory_id` / `location_name` | `capture-own-attendance` | `AttendanceService::checkOut()` (also checks the user out of trips still running) |
 | GET | `/attendance/history` | Own attendance days, newest first, paginated (`per_page` ≤ 50), `from` / `to` dates | `capture-own-attendance` | `AttendanceService::historyQuery()` |
-| GET | `/trips/{trip}/vehicle-location` | Vehicle's last position, `is_stale`, route stops; only inside the window in §4A.7 | `track-trip-vehicle` + trip visible to user (`Trip::scopeVisibleTo()`) | `TripVehicleLocationService::forUser()` (the web route returns the same JSON) |
-| GET | `/vehicles/live` | Vehicles with last position, for a manager map (only if managers get the map in the app) | `view-vehicle-tracking` | `VehicleLocationController@index` |
-| GET | `/vehicles/{vehicle}/trail?minutes=` | Points for the last N minutes (max 60) | `view-vehicle-tracking` | `VehicleLocationController@trail` |
+| GET | `/trips/{trip}/vehicle-location` | Vehicle's last position, `is_stale`, route stops; only while the user is on the trip and it is in progress (§4A.7) | `track-trip-vehicle` + trip visible to user (`Trip::scopeVisibleTo()`) | `TripVehicleLocationService::forUser()` (the web route returns the same JSON) |
+| GET | `/vehicles/live` | Vehicles with last position, for a manager map. **Not built** (only if managers get the map in the app) | `view-vehicle-tracking` | `VehicleLocationController@index` |
+| GET | `/vehicles/{vehicle}/trail?minutes=` | Points for the last N minutes (max 60). **Not built**, same reason | `view-vehicle-tracking` | `VehicleLocationController@trail` |
 | GET | `/complaints/options` | Types, categories, and the user's trips from the last 60 days up to today that they may file about (max 100) | `create-complaints` | `ComplaintService::tripsFor()` |
 | GET | `/complaints` | Own complaints (or all, with `view-complaints`; `?mine=1` for own only), newest first, `status[]`, `type`, `per_page` ≤ 50 | `view-own-complaints` / `view-complaints` | `TripFeedback::visibleTo()` |
 | POST | `/complaints` | File complaint or feedback (§4.3A). `priority` is ignored (starts `low`). Returns 201 | `create-complaints`, trip in user's scope | `ComplaintService::submit()` |
@@ -538,6 +549,8 @@ Drivers often have weak signal. v1 does **not** support full offline use, but it
 4. The server must treat a repeated `idempotency_key` as "already done" and return the original result. **Built (2026-12-20) for passenger check-in, check-out and no-show:** `PassengerAttendanceService` looks up the key before the status checks and returns the original event (HTTP 200, same `event.id`). Attendance events (`AttendanceRecord::findByIdempotencyKey()`) already did this. Trip start and complete have no key: a retried start gets "Trip cannot be started in current status.", which the app should treat as done when the trip is already `in_progress`.
 5. Show a visible "pending sync" badge on passengers with queued actions.
 
+**Built in the app (2026-12-27):** `mobile/src/queue/`. A queued action shows on the passenger's row with "Waiting for connection" or "Saving…", is sent in order when the network returns, when the app comes back to the front and every 30 seconds, and survives the app being closed. A refusal from the server (422, 403, 404) is dropped from the queue and shown with the server's message. Tested in airplane mode on the Android emulator on 2026-12-27 (details in [MOBILE_APP_DEVELOPMENT.md](MOBILE_APP_DEVELOPMENT.md) §7.5). Attendance card actions are sent online only, not queued.
+
 ---
 
 ## 9. Push notifications
@@ -557,6 +570,9 @@ Implementation (built 2026-12-20):
 - Tokens live in `device_tokens`, one per phone, tied to the login that registered them: logout, an expired login or a deactivated account removes them.
 - Sending runs on the queue (`SendExpoPushNotifications`, batches of 100, 3 tries). A token Expo reports as `DeviceNotRegistered` is deleted. Push receipts are not checked yet.
 - `PUSH_ENABLED=false` stops all pushes; `EXPO_ACCESS_TOKEN` is needed only with enhanced push security.
+- The bell row and the push share the notification's id (`notification_id` in the push data), so tapping a push marks the same row read.
+
+App side (coded 2026-12-27, `mobile/src/push/`): asks for permission once, registers the token with `POST /devices` on every start, shows pushes as banners while the app is open, refreshes the inbox and badge when one arrives, and on a tap marks it read and opens its trip or complaint. Profile shows whether pushes are on. Not working yet: Expo Go cannot receive pushes on Android, so this needs the one-time setup in `mobile/README.md` (package name, Expo project, Firebase and its FCM key, a development build) and `PUSH_ENABLED` with a queue worker on the server. Then test it on a phone.
 
 ---
 
@@ -576,7 +592,7 @@ Implementation (built 2026-12-20):
 ## 11. Testing
 
 - **Backend**: Pest feature tests under `tests/Feature/Api/V1/` for each endpoint: success, 401 without token, 403 without permission, 403 for a driver on a different vehicle, 422 validation, idempotent retry. The suite runs on in-memory SQLite (`phpunit.xml`).
-- **Mobile**: unit tests for the API client and the retry queue; manual test script on Android (login, check-in on poor signal, airplane mode and back).
+- **Mobile**: unit tests for the API client and the retry queue (none yet: the app has lint and typecheck only); manual test script on Android (login, check-in on poor signal, airplane mode and back). The airplane-mode test of the retry queue was done by hand on the emulator on 2026-12-27.
 - **UAT**: add a mobile section to `docs/UAT_CHECKLIST.md` with real drivers on real trips for one week before rollout.
 
 ---
@@ -588,19 +604,19 @@ Implementation (built 2026-12-20):
 | 0. Decisions | Confirm role list, first audience (drivers), Android-only, hosting URL, store accounts | Signed-off scope |
 | 1. Backend auth | **Done:** Sanctum, `routes/api.php`, login/me/logout, rate limit, device registration, tests | Token login works from Postman |
 | 2. Backend trips | **Done (2026-12-20).** Trip list (`scope=today\|upcoming\|history`), detail with `actions`, start/complete, check-in/out/no-show with idempotency, trip vehicle position, tests | API complete for drivers |
-| 3. Mobile skeleton | Expo project, login, secure storage, API client, role-based tabs | Installable dev build |
-| 4. Driver screens | Today's trips, trip detail, check-in/out queue, start/complete, history | Driver flow works end-to-end |
-| 5. Employee screens | My trips, detail, history, own check-in/out, attendance card, trip request | Employee flow |
-| 6. Approvals | **Backend done (2026-12-20):** pending list, approve/reject, `can_approve` / `can_reject` flags. Still to do: the app screens | Approver flow |
-| 7. Push | **Backend done (2026-12-20):** token registration, Expo channel on every notification, inbox endpoints. Still to do: the app side (`expo-notifications`) | Push working on test devices |
+| 3. Mobile skeleton | **Done (2026-12-20).** Expo project, login, secure storage, API client, role-based tabs. Runs in Expo Go; the development build waits on the push setup (phase 7) | Installable dev build |
+| 4. Driver screens | **Done (2026-12-27).** Today's trips, trip detail, check-in/out queue (tested in airplane mode), start/complete, history | Driver flow works end-to-end |
+| 5. Employee screens | **Done (2026-12-27).** My trips, detail, history, own check-in/out, attendance card, trip request. No attendance history screen yet | Employee flow |
+| 6. Approvals | **Done (2026-12-27).** Backend (pending list, approve/reject, `can_approve` / `can_reject` flags) and the app: a Home section, a list of all pending trips, Approve and Reject on the trip | Approver flow |
+| 7. Push | **Backend done (2026-12-20), app code done (2026-12-27).** Still to do: the one-time setup in `mobile/README.md`, a development build, and a test on phones | Push working on test devices |
 | T0. Vendor integration (NITS) | **Done.** Client, per-zone accounts, `tracker_device_number`, poll every minute, mapping into `vehicle_locations`, masked logging. Rate limits still to confirm (§4A.13) | Live positions for vehicles with a tracker |
 | T1. Tracking backend | **Done for vendor points.** `vehicle_locations`, `vehicles.last_*`, ingest rules, permissions in seeder. The phone ingest endpoint belongs to T3 | Points stored and deduplicated |
 | T2. Web live map | **Done.** `/vehicles-tracking` with trails, search and filters (§4A.10) | Managers see live vehicles on the web |
 | T3. Driver background sending (fallback) | **Not in v1.** Expo Location, foreground service (Android), offline batching (§4A.9), only for vehicles without a vendor tracker | Phone sends points during a real trip |
 | T4. Alerts | Not started. Silent, stopped, off-route alerts via `TripNotifier` and scheduled command (§4A.8) | Alerts reach managers in pilot |
-| T5. Employee and driver view | **Done on the web** (Track button, 30-minute window, §4A.7). In the app: the `/api/v1` endpoint and the map screen, part of phases 2 and 4–5. Next stop and ETA not built | Employees and drivers see their vehicle |
+| T5. Employee and driver view | **Done on the web and in the app (2026-12-27):** the Track button on the web, and in the app a map on the trip, both only while the user's own trip is in progress (§4A.7). Next stop and ETA not built | Employees and drivers see their vehicle |
 | T6. Realtime (optional) | Not started. Laravel Reverb and `VehicleLocationUpdated` broadcast (§4A.6) | Map updates in about 1 second |
-| C1. Complaints | Employee file/list/detail (§4.3A), status-change push to the submitter | Employees file and track complaints in the app |
+| C1. Complaints | **Done in the app (2026-12-27):** file, list and detail (§4.3A). Still to do: the status-change notification to the submitter, and the safety notice once an emergency contact is given | Employees file and track complaints in the app |
 | 8. Pilot | Internal Play track, 5–10 drivers, one week | Bug list, go/no-go |
 | 9. Release | Play Store production, runbook, support contact | Live |
 
@@ -624,21 +640,22 @@ Rough effort for one developer with Laravel and React experience: phases 1–2 a
 2. Should employees see the driver's name and phone number?
 3. **Resolved (by the code):** passengers check themselves in and out on the trip, while it is in progress (`capture-own-trip-attendance`), and that is also what opens their attendance day on a counted trip. Drivers still check in passengers from the trip screen. There is no separate attendance check-in.
 4. **Resolved (by the code):** GPS is required for passenger check-in/out, break and day check-out.
-5. Is offline use required for v1, or is the retry queue enough?
+5. **Answered by what was built:** v1 has the retry queue for passenger actions (§8), tested in airplane mode on 2026-12-27. Full offline use is not planned unless the pilot shows a need.
 6. **Resolved (by the code):** both are used, for different things. `capture-passenger-attendance` (and `capture-own-trip-attendance` for one's own row) drives passenger check-in/out. `check-in-trips` / `check-out-trips` let the assigned driver start and complete the trip.
 7. Who owns the production API host and the Play Console account?
 8. Target Android versions and the mix of devices in use.
 9. **Tracking source:** NITS (C) is built and in use. Still open: which vehicles have a tracker and a `tracker_device_number` entered, and whether vehicles without one need the phone fallback (A) or new hardware (B).
 10. **Tracking retention:** how long are raw GPS points kept (no clean-up runs today), and who may view a driver's trail?
 11. **Who sees live positions:** built as transport managers, management and admins (all vehicles), and employees and drivers (their own trip only, §4A.7). Confirm with management.
-12. **Map provider for the app:** the web uses OpenStreetMap. In the app, Google Maps (key needed, free up to a limit) or OpenStreetMap tiles?
-13. **Tracking window:** built as 30 minutes before the scheduled start, until the trip ends. Is that right for employees and drivers?
-14. **Complaint anonymity:** what exactly is hidden when someone files anonymously, and may management see the submitter? The app's wording depends on this.
+12. **Map provider for the app:** the web uses OpenStreetMap. The app's map is built with `react-native-maps`, which is Google Maps on Android and needs an API key for a store build (free up to a limit, then billed). Confirm Google Maps, and who owns the key, or ask for OpenStreetMap tiles instead.
+13. **Resolved (2026-12-27):** employees and drivers see the vehicle only while their own trip is in progress (§4A.7). This replaced the 30-minute window before the scheduled start.
+14. **Complaint anonymity:** what exactly is hidden when someone files anonymously, and may management see the submitter? The app's "Hide my name" switch says "The staff who handle it won't see who sent it", which matches what the web hides today; change it if management decides otherwise.
 15. **Complaint priority and emergency contact:** should employees set priority at all, and what emergency contact should show for `safety` complaints?
 16. **NITS details:** the open questions in §4A.13 (update rate, latest-position call, rate limit, speed and heading, meaning of "No Record Found", uptime, terms, dedicated accounts).
 17. **Resolved (2026-12-20):** yes, employees request trips from the app in v1 (§4.2). Single-day requests first; recurring (date range) requests later.
 18. **Attendance mode:** should users whose `attendanceMode()` is `biometric` see break and day check-out in the app? The server doesn't block them today (§6.4).
 19. **More notifications:** should passengers (not only the requester) get a notification when a vehicle is assigned? It is not sent today (§9). (The requester is already notified on approve and reject.)
+20. **App identity and accounts:** the Android package name and iOS bundle id (for example `org.rscbd.vems`; it can't be changed after publishing), and who owns the Expo account and the Firebase project that push notifications need.
 
 ---
 
@@ -652,10 +669,10 @@ Rough effort for one developer with Laravel and React experience: phases 1–2 a
 - [ ] NITS update rate and rate limit confirmed (§4A.13)
 - [x] NITS credentials in `.env` or per zone in the database, never in the app; logs masked
 - [ ] Which vehicles have a tracker, with `vehicles.tracker_device_number` filled in
-- [ ] Map provider for the app chosen (§14.12)
+- [ ] Map provider for the app confirmed (§14.12; built with Google Maps on Android, API key still to create)
 - [ ] Tracking retention and privacy text agreed with management (§4A.11)
 - [x] `view-vehicle-tracking` and `track-trip-vehicle` in `RolePermissionSeeder` (`send-vehicle-location` only if phone sending is built)
-- [ ] Tracking window confirmed (§14.13)
+- [x] Tracking window decided (§14.13: only while the user's own trip is in progress, 2026-12-27)
 - [x] Trip requests in the app decided (§14.17: yes)
 - [ ] Complaint anonymity wording and emergency contact agreed (§14.14–15)
 - [ ] Status-change notification to complaint submitters added (§4.3A)
@@ -663,6 +680,8 @@ Rough effort for one developer with Laravel and React experience: phases 1–2 a
 - [x] Passenger attendance rules moved out of `TripPassengerController` into `PassengerAttendanceService` (2026-12-20)
 - [x] Trip vehicle location moved out of `TripVehicleLocationController` into `TripVehicleLocationService` (2026-12-20)
 - [x] Sanctum added, login/me/logout with tests (2026-12-20)
+- [ ] Package name and bundle id chosen (§14.20)
+- [ ] Expo project (`eas init`) and Firebase project set up, push tested on a phone (§9)
 - [ ] Production API host and TLS confirmed
 - [ ] Play Console account created
 - [ ] Privacy policy drafted
