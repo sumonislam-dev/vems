@@ -289,6 +289,8 @@ Built for passenger check-in/out/no-show (`src/queue/passenger-queue.ts`, `use-q
 5. A repeated `idempotency_key` returns the first result, so a retry of an action that did reach the server counts as success. Any other refusal (422, 403, 404) is removed from the queue and shown in a red card on the trip, with the server's message.
 6. Logging out warns how many actions are not sent yet, and drops them. An expired login keeps them for the next login. Completing a trip warns while that trip still has unsent actions.
 
+Tested in airplane mode on the Android emulator (2026-12-27), on a throwaway trip: a check-in made offline waited and was sent once the network came back, with the tap time and location; a check-in and a no-show queued offline survived killing the app and were sent in order at the next start, once each; a queued check-in the server refused (the passenger was already checked in) was dropped from the queue and shown in the red card with the server's message. The resend of an action that already reached the server is covered by the API tests (repeated `idempotency_key`).
+
 ---
 
 ## 8. Builds and release
@@ -336,6 +338,6 @@ Native changes (new native packages, permissions, app icon) need a new store bui
 - [x] Approval endpoints (pending list, approve, reject) with tests
 - [x] Expo app created (`mobile/`): login, secure token, permission-based tabs, trip lists, profile
 - [ ] Expo app: the remaining screens in §7.4
-- [ ] Retry queue tested in airplane mode
+- [x] Retry queue tested in airplane mode (2026-12-27, see §7.5)
 - [ ] Preview APK tested by pilot drivers
 - [ ] Production build on Google Play
