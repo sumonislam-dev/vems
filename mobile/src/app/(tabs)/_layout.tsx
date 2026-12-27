@@ -16,6 +16,8 @@ export default function TabsLayout() {
     <NativeTabs
       backgroundColor={theme.background}
       indicatorColor={theme.backgroundElement}
+      // Android hides unselected labels from 4 tabs on; icons alone are hard to tell apart
+      labelVisibilityMode="labeled"
       labelStyle={{ selected: { color: theme.text } }}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
@@ -25,6 +27,13 @@ export default function TabsLayout() {
       <NativeTabs.Trigger name="trips" hidden={!can(['view-trips', 'view-own-trips'])}>
         <NativeTabs.Trigger.Label>Trips</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="car" md="directions_car" />
+      </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger
+        name="complaints"
+        hidden={!can(['create-complaints', 'view-own-complaints', 'view-complaints'])}>
+        <NativeTabs.Trigger.Label>Complaints</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="exclamationmark.bubble" md="feedback" />
       </NativeTabs.Trigger>
 
       <NativeTabs.Trigger name="profile">

@@ -60,6 +60,8 @@ function RootNavigator() {
         <Stack.Screen name="trips/[id]" options={{ headerShown: true, title: 'Trip', headerBackTitle: 'Back' }} />
         <Stack.Screen name="trips/new" options={{ headerShown: true, title: 'Request a trip', headerBackTitle: 'Back' }} />
         <Stack.Screen name="trips/[id]/map" options={{ headerShown: true, title: 'Vehicle', headerBackTitle: 'Back' }} />
+        <Stack.Screen name="complaints/new" options={{ headerShown: true, title: 'Report or give feedback', headerBackTitle: 'Back' }} />
+        <Stack.Screen name="complaints/[id]" options={{ headerShown: true, title: 'Complaint', headerBackTitle: 'Back' }} />
       </Stack.Protected>
       <Stack.Protected guard={status === 'signedOut'}>
         <Stack.Screen name="sign-in" />

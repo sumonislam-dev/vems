@@ -113,6 +113,11 @@ const STATUS_COLORS: Record<string, string> = {
   checked_in: '#027A48',
   on_break: '#B54708',
   checked_out: '#344054',
+  // complaint statuses
+  open: '#B54708',
+  in_review: '#175CD3',
+  resolved: '#027A48',
+  closed: '#667085',
 };
 
 export function StatusBadge({ status, label }: { status: string; label: ReactNode }) {

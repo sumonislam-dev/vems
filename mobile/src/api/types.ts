@@ -190,3 +190,33 @@ export type VehicleLocation =
       reason: 'not_on_trip' | 'no_vehicle' | 'trip_closed' | 'not_started' | 'no_position';
       message: string;
     };
+
+export type ComplaintStatus = 'open' | 'in_review' | 'resolved' | 'closed';
+
+/** ComplaintResource: a complaint or feedback about a trip */
+export type Complaint = {
+  id: number;
+  type: 'complaint' | 'feedback';
+  category: string;
+  category_label: string;
+  subject: string;
+  description: string;
+  /** 1 to 5, or null when not given */
+  driver_rating: number | null;
+  vehicle_rating: number | null;
+  /** Set by staff during triage */
+  priority: string;
+  status: ComplaintStatus;
+  is_anonymous: boolean;
+  /** Filed by this user */
+  is_mine: boolean;
+  trip: { id: number; trip_number: string; scheduled_date: string | null } | null;
+  /** null on an anonymous entry, for everyone but its author */
+  submitter: { id: number; name: string } | null;
+  assignee?: { id: number; name: string } | null;
+  resolver?: { id: number; name: string } | null;
+  resolution_notes: string | null;
+  resolved_at: string | null;
+  closed_at: string | null;
+  created_at: string | null;
+};

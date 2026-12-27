@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ApiError } from '@/api/client';
 import { getTrip, tripQueryKey } from '@/api/endpoints/trips';
 import type { TripDetail } from '@/api/types';
+import { useCan } from '@/auth/can';
 import { PassengerList } from '@/components/passenger-list';
 import { SuccessBanner } from '@/components/success-banner';
 import { SyncFailures } from '@/components/sync-failures';
@@ -13,10 +14,11 @@ import { TripActions } from '@/components/trip-actions';
 import { VehicleLocationCard } from '@/components/vehicle-map';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Card, Loading, Message, StatusBadge } from '@/components/ui';
+import { Button, Card, Loading, Message, StatusBadge } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDate, formatTimeRange, formatTimestamp, humanize } from '@/lib/format';
+import { dhakaTimestamp } from '@/lib/time';
 
 /**
  * One trip: when and where, the buttons this user may press (start,
@@ -81,9 +83,32 @@ export default function TripScreen() {
         <VehicleCard trip={trip} />
         <Details trip={trip} />
         {recording ? null : <Passengers trip={trip} />}
+        <ReportProblem trip={trip} />
       </ScrollView>
       {notice ? <SuccessBanner key={notice.id} message={notice.message} onHide={hideNotice} /> : null}
     </ThemedView>
+  );
+}
+
+/** Trips a complaint can be filed about: started or done, in the last 60 days (ComplaintController) */
+const COMPLAINT_DAYS = 60;
+
+/** "Report a problem or give feedback", opening the form with this trip chosen */
+function ReportProblem({ trip }: { trip: TripDetail }) {
+  const can = useCan();
+  const today = dhakaTimestamp().slice(0, 10);
+  const earliest = new Date(Date.parse(today) - COMPLAINT_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const date = trip.scheduled_date ?? '';
+  const eligible = ['in_progress', 'completed'].includes(trip.status) && date >= earliest && date <= today;
+
+  if (!can('create-complaints') || !eligible) return null;
+
+  return (
+    <Button
+      title="Report a problem or give feedback"
+      variant="secondary"
+      onPress={() => router.push({ pathname: '/complaints/new', params: { trip: String(trip.id) } })}
+    />
   );
 }
 

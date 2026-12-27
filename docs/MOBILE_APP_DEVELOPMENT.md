@@ -1,6 +1,6 @@
 # VEMS Mobile App: Development Guide
 
-Status: **API built.** Sanctum login, logout and me (§6.1–6.3), the driver trip endpoints (list, detail, start, complete, passenger check-in/out/no-show, vehicle position), the employee attendance endpoints (today, breaks, day check-out, history), trip requests (form options, passenger search, request), complaints (options, file, list, detail), device registration with push notifications, the notifications inbox, and approvals for department heads and transport managers are built. **Mobile app started** (Expo SDK 58, `mobile/`): login, staying logged in, permission-based tabs, today's/upcoming/past trip lists, profile (2026-12-20), the trip detail screen with passengers, the driver's Start / Complete, and passenger check-in / check-out / no-show with an offline retry queue, including the employee's own check-in, today's attendance card on Home, the trip request form, and the vehicle map on a started trip (2026-12-27).
+Status: **API built.** Sanctum login, logout and me (§6.1–6.3), the driver trip endpoints (list, detail, start, complete, passenger check-in/out/no-show, vehicle position), the employee attendance endpoints (today, breaks, day check-out, history), trip requests (form options, passenger search, request), complaints (options, file, list, detail), device registration with push notifications, the notifications inbox, and approvals for department heads and transport managers are built. **Mobile app started** (Expo SDK 58, `mobile/`): login, staying logged in, permission-based tabs, today's/upcoming/past trip lists, profile (2026-12-20), the trip detail screen with passengers, the driver's Start / Complete, and passenger check-in / check-out / no-show with an offline retry queue, including the employee's own check-in, today's attendance card on Home, the trip request form, the vehicle map on a started trip, and complaints and feedback (2026-12-27).
 
 This guide explains **how to build** the app: tools, setup, folder layout, and the order of work. **What** the app does (scope, endpoints, business rules, open questions) is in [MOBILE_APP_PLAN.md](MOBILE_APP_PLAN.md). Read the plan first. If the two documents disagree, fix the plan, because it is the source of truth for scope.
 
@@ -225,7 +225,7 @@ Checks: `npm run typecheck`, `npm run lint`, `npx expo-doctor`. Running it: `mob
 
 ### 7.2 Folder layout
 
-SDK 58 keeps the routes in `src/app/`. Built so far: `_layout.tsx`, `sign-in.tsx`, `(tabs)/_layout.tsx`, `(tabs)/index.tsx`, `(tabs)/trips.tsx`, `(tabs)/profile.tsx`, `trips/[id].tsx` (trip detail with passengers, and Start / Complete with the optional odometer, fuel and cost fields, passenger check-in / check-out / no-show). Check-in and check-out send the phone's location (`expo-location`); the retry queue lives in `src/queue/` and is saved with `expo-sqlite/kv-store`. Home shows today's attendance card (`components/attendance-card.tsx`) to users with `capture-own-attendance`. `trips/new.tsx` is the trip request form, opened from the Trips tab (`create-trips`).
+SDK 58 keeps the routes in `src/app/`. Built so far: `_layout.tsx`, `sign-in.tsx`, `(tabs)/_layout.tsx`, `(tabs)/index.tsx`, `(tabs)/trips.tsx`, `(tabs)/profile.tsx`, `trips/[id].tsx` (trip detail with passengers, and Start / Complete with the optional odometer, fuel and cost fields, passenger check-in / check-out / no-show). Check-in and check-out send the phone's location (`expo-location`); the retry queue lives in `src/queue/` and is saved with `expo-sqlite/kv-store`. Home shows today's attendance card (`components/attendance-card.tsx`) to users with `capture-own-attendance`. `trips/new.tsx` is the trip request form, opened from the Trips tab (`create-trips`). The Complaints tab (`(tabs)/complaints.tsx`) lists the user's own complaints, or all of them with `view-complaints`; `complaints/new.tsx` files one and `complaints/[id].tsx` shows its status and the transport team's answer. Handling complaints stays on the web.
 
 ```
 mobile/
@@ -240,6 +240,8 @@ mobile/
     (tabs)/profile.tsx
     trips/[id].tsx              # trip detail, passengers, map
     trips/new.tsx               # trip request (employee)
+    complaints/new.tsx          # file a complaint or feedback
+    complaints/[id].tsx         # complaint status and answer
   src/
     api/client.ts               # fetch wrapper: base URL, Bearer token, X-App-Version, 401 → logout
     api/endpoints/*.ts          # one file per resource: trips.ts, attendance.ts, ...
@@ -271,7 +273,7 @@ Build in this order. Each step should work end to end against the real API befor
 6. **Employee:** today's attendance card (status, break, day check-out). No check-in button: the trip check-in opens the day. **Done** (2026-12-27). It also links to the trip that needs a check-in or check-out now. Its actions are sent online only (not queued); the key is reused after a lost connection, so a second tap can't record twice.
 7. **Employee:** request a trip (no vehicle; Logistics assigns one later). Decided yes on 2026-12-20 (plan §14.17). Single-day first. **Done** (2026-12-27): trip type, priority, department, date and times, route, from/to, factories, passengers (search, groups, the user added by default), remarks and notes. Left to the website: date ranges, headcount by department, logistics, team number, and picking a vehicle.
 8. **Both:** track the vehicle on the trip map (`track-trip-vehicle`), polling every 15 seconds. **Done** (2026-12-27): a small map on the trip and a full map (`trips/[id]/map.tsx`, `react-native-maps`), only for the trip's passengers and driver while it is in progress (`actions.can_track_vehicle`). Works in Expo Go; a store build needs a Google Maps API key for Android (the `react-native-maps` config plugin).
-9. **Both:** complaints (file, list, detail).
+9. **Both:** complaints (file, list, detail). **Done** (2026-12-27): a Complaints tab, a form (trip, type, category, subject, details, optional driver and vehicle stars, hide my name) and a detail screen. A trip in progress or completed in the last 60 days has a "Report a problem or give feedback" button that opens the form with the trip chosen.
 10. **Both:** notifications list, then push notifications.
 
 Approvals for department heads (plan §4.3) can come after this list: `GET /approvals`, then approve/reject on the trip detail (`actions.can_approve`, `actions.can_reject`).
