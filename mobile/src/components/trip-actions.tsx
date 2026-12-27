@@ -1,10 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
 
 import { attendanceTodayKey } from '@/api/endpoints/attendance';
 import {
+  approveTrip,
   completeTrip,
+  rejectTrip,
   startTrip,
   tripQueryKey,
   type CompleteTripInput,
@@ -19,7 +21,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { formatTimestamp } from '@/lib/format';
 import { usePassengerQueue } from '@/queue/passenger-queue';
 
-type Sheet = 'start' | 'complete' | null;
+type Sheet = 'start' | 'complete' | 'reject' | null;
 
 type Props = {
   trip: TripDetail;
@@ -28,9 +30,9 @@ type Props = {
 };
 
 /**
- * Start / Complete for the driver (or staff with edit-trips). Shown from
- * the server's `actions` flags; the server checks again when pressed and
- * its message is shown if it refuses.
+ * Approve / Reject for approvers, Start / Complete for the driver (or
+ * staff with edit-trips). Shown from the server's `actions` flags; the
+ * server checks again when pressed and its message is shown if it refuses.
  */
 export function TripActions({ trip, onSuccess }: Props) {
   const [sheet, setSheet] = useState<Sheet>(null);
@@ -42,6 +44,9 @@ export function TripActions({ trip, onSuccess }: Props) {
 
   return (
     <>
+      {trip.actions.can_approve || trip.actions.can_reject ? (
+        <ApprovalButtons trip={trip} onReject={() => setSheet('reject')} onDone={done} />
+      ) : null}
       {trip.actions.can_start || trip.actions.can_complete ? (
         <View style={styles.buttons}>
           {trip.actions.can_start ? <Button title="Start trip" onPress={() => setSheet('start')} /> : null}
@@ -52,6 +57,7 @@ export function TripActions({ trip, onSuccess }: Props) {
       {/* Kept outside the flags: a refresh after an error mustn't pull the form away */}
       {sheet === 'start' ? <StartTripSheet trip={trip} onClose={close} onDone={done} /> : null}
       {sheet === 'complete' ? <CompleteTripSheet trip={trip} onClose={close} onDone={done} /> : null}
+      {sheet === 'reject' ? <RejectTripSheet trip={trip} onClose={close} onDone={done} /> : null}
     </>
   );
 }
@@ -100,6 +106,87 @@ function completedMessage(updated: TripDetail, droppedOff: number): string {
   const dropped = droppedOff === 1 ? ' 1 passenger dropped off.' : droppedOff > 1 ? ` ${droppedOff} passengers dropped off.` : '';
 
   return `${at ? `Trip completed at ${at}.` : 'Trip completed.'}${dropped}`;
+}
+
+/** Approve asks first: it tells the requester, and Logistics if the trip needs a vehicle */
+function ApprovalButtons({
+  trip,
+  onReject,
+  onDone,
+}: {
+  trip: TripDetail;
+  onReject: () => void;
+  onDone: (message: string) => void;
+}) {
+  const theme = useTheme();
+  const mutation = useTripAction<void>(
+    trip,
+    (id) => approveTrip(id),
+    () => 'Trip approved. The requester has been told.',
+    onDone,
+  );
+
+  const confirmApprove = () =>
+    Alert.alert(
+      `Approve ${trip.trip_number}?`,
+      trip.vehicle ? 'The requester is told.' : 'The requester is told, and Logistics is asked to assign a vehicle.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Approve', onPress: () => mutation.mutate() },
+      ],
+    );
+
+  return (
+    <View style={styles.buttons}>
+      {trip.actions.can_approve ? (
+        <Button title="Approve" loading={mutation.isPending} onPress={confirmApprove} />
+      ) : null}
+      {trip.actions.can_reject ? (
+        <Button title="Reject" variant="danger" disabled={mutation.isPending} onPress={onReject} />
+      ) : null}
+      {mutation.error ? (
+        <ThemedText type="small" style={{ color: theme.danger }}>
+          {mutation.error.message}
+        </ThemedText>
+      ) : null}
+    </View>
+  );
+}
+
+function RejectTripSheet({ trip, onClose, onDone }: SheetProps) {
+  const [reason, setReason] = useState('');
+  const mutation = useTripAction<{ rejection_reason: string }>(
+    trip,
+    rejectTrip,
+    () => 'Trip rejected. The requester can see your reason.',
+    onDone,
+  );
+
+  return (
+    <FormSheet
+      title="Reject trip"
+      description={`${trip.trip_number}${trip.requester ? `, requested by ${trip.requester.name}` : ''}. Tell them why: they see this reason.`}
+      onClose={onClose}
+      busy={mutation.isPending}>
+      <TextField
+        label="Reason"
+        value={reason}
+        onChangeText={setReason}
+        multiline
+        style={styles.notes}
+        placeholder="For example: use the shared shuttle on that day"
+        error={fieldError(mutation.error, 'rejection_reason')}
+      />
+      <FormError error={mutation.error} fields={['rejection_reason']} />
+      <Button
+        title="Reject trip"
+        variant="danger"
+        loading={mutation.isPending}
+        onPress={() => mutation.mutate({ rejection_reason: reason.trim() })}
+      />
+      <Button title="Cancel" variant="secondary" disabled={mutation.isPending} onPress={onClose} />
+    </FormSheet>
+  );
 }
 
 function StartTripSheet({ trip, onClose, onDone }: SheetProps) {

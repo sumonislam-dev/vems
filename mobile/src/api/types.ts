@@ -89,6 +89,8 @@ export type TripDetail = Trip & {
   /** Decimal strings, e.g. "12345.00" */
   odometer_start: string | null;
   odometer_end: string | null;
+  /** Set on a rejected trip: the approver's reason */
+  rejection_reason: string | null;
   passengers: TripPassenger[];
   actions: TripActions;
 };

@@ -3,8 +3,10 @@ import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { attendanceTodayKey } from '@/api/endpoints/attendance';
+import { approvalsKey } from '@/api/endpoints/trips';
 import { useCan } from '@/auth/can';
 import { useAuth } from '@/auth/store';
+import { ApprovalsCard } from '@/components/approvals-card';
 import { AttendanceCard } from '@/components/attendance-card';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -13,13 +15,17 @@ import { Card } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { humanize } from '@/lib/format';
 
-/** Today: a greeting, today's attendance, then today's trips (to drive or to ride) */
+/**
+ * Today: a greeting, today's attendance, trip requests waiting for the
+ * user's approval, then today's trips (to drive or to ride)
+ */
 export default function HomeScreen() {
   const user = useAuth((state) => state.user);
   const roles = useAuth((state) => state.roles);
   const can = useCan();
   const queryClient = useQueryClient();
   const showAttendance = can('capture-own-attendance');
+  const showApprovals = can(['approve-trips', 'reject-trips', 'approve-department-trips']);
 
   const greeting = (
     <View style={styles.header}>
@@ -28,7 +34,12 @@ export default function HomeScreen() {
         {[roles.map(humanize).join(', '), user?.department?.name].filter(Boolean).join(' · ')}
       </ThemedText>
       {showAttendance ? <AttendanceCard /> : null}
-      {can(['view-trips', 'view-own-trips']) ? <ThemedText type="smallBold">Today&apos;s trips</ThemedText> : null}
+      {showApprovals ? <ApprovalsCard /> : null}
+      {can(['view-trips', 'view-own-trips']) ? (
+        <ThemedText type="smallBold" style={showApprovals ? styles.afterSection : undefined}>
+          Today&apos;s trips
+        </ThemedText>
+      ) : null}
     </View>
   );
 
@@ -39,7 +50,10 @@ export default function HomeScreen() {
           <TripList
             scope="today"
             header={greeting}
-            onRefresh={showAttendance ? () => void queryClient.invalidateQueries({ queryKey: attendanceTodayKey }) : undefined}
+            onRefresh={() => {
+              if (showAttendance) void queryClient.invalidateQueries({ queryKey: attendanceTodayKey });
+              if (showApprovals) void queryClient.invalidateQueries({ queryKey: approvalsKey });
+            }}
           />
         ) : (
           <View style={styles.padded}>
@@ -57,5 +71,6 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   header: { gap: Spacing.one, marginBottom: Spacing.two },
+  afterSection: { marginTop: Spacing.three },
   padded: { padding: Spacing.three, gap: Spacing.three },
 });

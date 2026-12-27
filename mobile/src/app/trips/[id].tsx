@@ -148,6 +148,12 @@ function Summary({ trip }: { trip: TripDetail }) {
           {trip.actual_end_time ? ` · Finished ${formatTimestamp(trip.actual_end_time, trip.scheduled_date)}` : ''}
         </ThemedText>
       ) : null}
+      {trip.rejection_reason ? (
+        <ThemedText type="small">
+          <ThemedText type="smallBold">Reason for rejection: </ThemedText>
+          {trip.rejection_reason}
+        </ThemedText>
+      ) : null}
     </Card>
   );
 }

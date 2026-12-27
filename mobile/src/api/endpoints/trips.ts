@@ -35,6 +35,31 @@ export async function startTrip(id: number, input: StartTripInput): Promise<Trip
   return response.data;
 }
 
+/**
+ * Pending trips this user may approve or reject, soonest first: every one
+ * for approve-trips, a department head's own departments' otherwise.
+ * Under ['trips'], so anything that refreshes the trip lists refreshes it.
+ */
+export const approvalsKey = ['trips', 'approvals'] as const;
+
+export function listApprovals(page = 1, perPage = 20): Promise<Paginated<Trip>> {
+  return api('/approvals', { query: { page, per_page: perPage } });
+}
+
+/** Approve a pending trip; the requester is told, and Logistics if it needs a vehicle */
+export async function approveTrip(id: number): Promise<TripDetail> {
+  const response = await api<{ data: TripDetail }>(`/trips/${id}/approve`, { method: 'POST' });
+
+  return response.data;
+}
+
+/** Reject a pending trip; the requester sees the reason */
+export async function rejectTrip(id: number, input: { rejection_reason: string }): Promise<TripDetail> {
+  const response = await api<{ data: TripDetail }>(`/trips/${id}/reject`, { method: 'POST', body: input });
+
+  return response.data;
+}
+
 /** Complete the trip; passengers still on board are dropped off. Returns the updated trip. */
 export async function completeTrip(id: number, input: CompleteTripInput): Promise<TripDetail> {
   const response = await api<{ data: TripDetail }>(`/trips/${id}/complete`, { method: 'POST', body: input });

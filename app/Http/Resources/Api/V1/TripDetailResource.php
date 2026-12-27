@@ -27,6 +27,8 @@ class TripDetailResource extends TripResource
             'description' => $this->description,
             'odometer_start' => $this->odometer_start,
             'odometer_end' => $this->odometer_end,
+            // Why it was rejected, for the requester; null otherwise
+            'rejection_reason' => $this->status === TripStatus::Rejected->value ? $this->rejection_reason : null,
             'passengers' => TripPassengerResource::collection($this->whenLoaded('passengers')),
             'actions' => $this->actionsFor($request->user()),
         ];

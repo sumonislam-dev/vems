@@ -134,7 +134,8 @@ it('rejects with a reason the requester is told about', function () {
 
     $this->postJson("/api/v1/trips/{$trip->id}/reject", ['rejection_reason' => 'Use the shared shuttle.'])
         ->assertOk()
-        ->assertJsonPath('data.status', 'rejected');
+        ->assertJsonPath('data.status', 'rejected')
+        ->assertJsonPath('data.rejection_reason', 'Use the shared shuttle.');
 
     expect($trip->fresh()->rejection_reason)->toBe('Use the shared shuttle.')
         ->and($employee->fresh()->notifications->pluck('data.message')->join(' '))->toContain("Your trip {$trip->trip_number} was rejected.");
