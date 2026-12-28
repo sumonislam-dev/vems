@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\ComplaintController;
 use App\Http\Controllers\Api\V1\DeviceController;
 use App\Http\Controllers\Api\V1\NotificationController;
+use App\Http\Controllers\Api\V1\PingController;
 use App\Http\Controllers\Api\V1\TripController;
 use App\Http\Controllers\Api\V1\TripOptionsController;
 use App\Http\Controllers\Api\V1\TripPassengerController;
@@ -20,6 +21,9 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::prefix('v1')->name('api.v1.')->group(function () {
+    // The app checks a server address with this before saving it
+    Route::get('ping', PingController::class)->middleware('throttle:30,1')->name('ping');
+
     // The login request also locks one username after 5 failed tries; this
     // limits how fast one address can try different usernames.
     Route::post('auth/login', [AuthController::class, 'login'])

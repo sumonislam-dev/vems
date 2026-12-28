@@ -7,6 +7,7 @@ use App\Models\Trip;
 use App\Models\User;
 use App\Services\PassengerAttendanceService;
 use App\Services\TripStateService;
+use App\Services\VehicleTracking\TripVehicleLocationService;
 use Illuminate\Http\Request;
 
 /**
@@ -26,13 +27,15 @@ class TripDetailResource extends TripResource
             'description' => $this->description,
             'odometer_start' => $this->odometer_start,
             'odometer_end' => $this->odometer_end,
+            // Why it was rejected, for the requester; null otherwise
+            'rejection_reason' => $this->status === TripStatus::Rejected->value ? $this->rejection_reason : null,
             'passengers' => TripPassengerResource::collection($this->whenLoaded('passengers')),
             'actions' => $this->actionsFor($request->user()),
         ];
     }
 
     /**
-     * @return array{can_approve: bool, can_reject: bool, can_start: bool, can_complete: bool, can_record_passengers: bool, my_passenger_id: ?int, can_check_in_self: bool}
+     * @return array{can_approve: bool, can_reject: bool, can_start: bool, can_complete: bool, can_record_passengers: bool, my_passenger_id: ?int, can_check_in_self: bool, can_track_vehicle: bool}
      */
     private function actionsFor(User $user): array
     {
@@ -62,6 +65,8 @@ class TripDetailResource extends TripResource
                 && $myPassenger !== null
                 && ! $managesPassengers
                 && $user->can('capture-own-trip-attendance'),
+            // The vehicle on the map: people on the trip, once it has started
+            'can_track_vehicle' => app(TripVehicleLocationService::class)->mayTrack($this->resource, $user),
         ];
     }
 }

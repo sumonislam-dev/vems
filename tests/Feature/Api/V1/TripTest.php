@@ -340,7 +340,8 @@ it('answers 404 for a passenger that belongs to another trip', function () {
 it('returns the trip vehicle position in the same shape as the web', function () {
     $driver = apiTripUser('driver1', 'driver');
     $employee = apiTripUser('emp1', 'employee');
-    $trip = apiTrip($employee, apiTripVehicle($driver), ['scheduled_start_time' => now()->format('H:i:s')]);
+    $trip = apiTrip($employee, apiTripVehicle($driver), ['status' => 'in_progress']);
+    apiPassenger($trip, $employee);
 
     Sanctum::actingAs($employee);
 
@@ -349,4 +350,25 @@ it('returns the trip vehicle position in the same shape as the web', function ()
         ->assertOk()
         ->assertJsonPath('available', false)
         ->assertJsonPath('reason', 'no_position');
+});
+
+it('offers the vehicle map only to people on a trip that has started', function () {
+    $driver = apiTripUser('driver1', 'driver');
+    $employee = apiTripUser('emp1', 'employee');
+    $requester = apiTripUser('emp2', 'employee');
+    $trip = apiTrip($requester, apiTripVehicle($driver), ['status' => 'in_progress']);
+    apiPassenger($trip, $employee);
+
+    Sanctum::actingAs($employee);
+    $this->getJson("/api/v1/trips/{$trip->id}")->assertJsonPath('data.actions.can_track_vehicle', true);
+
+    Sanctum::actingAs($driver);
+    $this->getJson("/api/v1/trips/{$trip->id}")->assertJsonPath('data.actions.can_track_vehicle', true);
+
+    Sanctum::actingAs($requester);
+    $this->getJson("/api/v1/trips/{$trip->id}")->assertJsonPath('data.actions.can_track_vehicle', false);
+
+    $trip->update(['status' => 'assigned']);
+    Sanctum::actingAs($employee);
+    $this->getJson("/api/v1/trips/{$trip->id}")->assertJsonPath('data.actions.can_track_vehicle', false);
 });

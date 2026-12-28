@@ -135,19 +135,22 @@ it('pushes a notification to every phone of the recipient, with the ids the app 
 
     $user->notify(new AlertNotification('trip_cancelled', 'Trip TRP-1 was cancelled.', 'https://vems.test/trips/7', ['trip_id' => 7]));
 
+    // The bell gets the same notification, with the trip id
+    $bell = $user->notifications()->sole();
+    expect($bell->data['trip_id'])->toBe(7);
+
     Http::assertSentCount(1);
-    Http::assertSent(function (HttpRequest $request) {
+    Http::assertSent(function (HttpRequest $request) use ($bell) {
         $messages = json_decode($request->body(), true);
 
         return $request->url() === EXPO_URL
             && collect($messages)->pluck('to')->all() === ['ExponentPushToken[phone]', 'ExponentPushToken[tablet]']
             && $messages[0]['body'] === 'Trip TRP-1 was cancelled.'
             && $messages[0]['data']['type'] === 'trip_cancelled'
-            && $messages[0]['data']['trip_id'] === 7;
+            && $messages[0]['data']['trip_id'] === 7
+            // The bell's id, so a tapped push can mark it read
+            && $messages[0]['data']['notification_id'] === $bell->id;
     });
-
-    // The bell gets the same notification, with the trip id
-    expect($user->notifications()->sole()->data['trip_id'])->toBe(7);
 });
 
 it('pushes a new trip request from the app to the department head\'s phone', function () {
